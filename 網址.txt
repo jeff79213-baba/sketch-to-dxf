@@ -1,0 +1,11 @@
+手繪轉 DXF - 網址
+==================
+
+--- GitHub ---
+https://github.com/jeff79213-baba/sketch-to-dxf
+
+--- GitHub Pages ---
+https://jeff79213-baba.github.io/sketch-to-dxf/
+
+--- 本地路徑 ---
+D:\Documents\firebase雲端資料夾\手繪轉DXF

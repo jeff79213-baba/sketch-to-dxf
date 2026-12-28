@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>手繪轉 DXF｜拍照抓直線段，匯出 CAD 可編輯線段</title>
+<style>
+  :root{
+    --paper:#f2efe8;
+    --surface:#fffdf8;
+    --surface-2:#f8f5ee;
+    --ink:#1d1b17;
+    --muted:#6c665b;
+    --faint:#9a9386;
+    --line:#e2dccf;
+    --line-strong:#cdc5b5;
+    --accent:#c2471f;
+    --accent-deep:#a63a17;
+    --accent-soft:#fbeee8;
+    --navy:#0e1726;
+    --mint:#2a9d8f;
+    --radius:16px;
+    --shadow:0 1px 2px rgba(29,27,23,.04), 0 18px 40px -24px rgba(29,27,23,.22);
+    --mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+    --sans:"Segoe UI","Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:var(--sans);
+    color:var(--ink);
+    background:
+      radial-gradient(circle at 1px 1px, rgba(29,27,23,.055) 1px, transparent 1.4px) 0 0/22px 22px,
+      var(--paper);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+    line-height:1.55;
+  }
+  button,input{font-family:inherit}
+  button{cursor:pointer}
+  .page{max-width:1220px;margin:0 auto;padding:22px 24px 48px}
+
+  /* ---------- header ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 2px 22px}
+  .brand{display:flex;align-items:center;gap:14px;min-width:0}
+  .brand-mark{
+    width:44px;height:44px;flex:0 0 auto;border-radius:12px;
+    background:var(--ink);display:grid;place-items:center;color:#fffdf8;
+    box-shadow:0 6px 16px -8px rgba(29,27,23,.5);
+  }
+  .brand-text{min-width:0}
+  .brand-eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:600}
+  .brand-title{font-size:24px;font-weight:800;letter-spacing:-.01em;line-height:1.25;margin-top:1px}
+  .top-badges{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  .badge{
+    display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--muted);
+    background:rgba(255,253,248,.7);border:1px solid var(--line);border-radius:999px;padding:6px 12px;white-space:nowrap;
+  }
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--mint);display:inline-block}
+
+  /* ---------- layout ---------- */
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;align-items:start}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+
+  /* ---------- empty state ---------- */
+  .dropzone{
+    border:1.5px dashed var(--line-strong);border-radius:13px;min-height:520px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+    padding:40px 28px;margin:6px;transition:border-color .18s, background .18s;position:relative;cursor:pointer;
+  }
+  .dropzone:hover,.dropzone:focus-visible{border-color:var(--accent);background:var(--accent-soft);outline:none}
+  body.dragging .dropzone{border-color:var(--accent);background:var(--accent-soft);border-style:solid}
+  .dz-icon{width:74px;height:74px;border-radius:20px;background:var(--surface-2);border:1px solid var(--line);display:grid;place-items:center;margin-bottom:20px;color:var(--ink)}
+  .dz-title{font-size:22px;font-weight:800;letter-spacing:-.01em;margin:0 0 8px}
+  .dz-sub{margin:0 0 22px;color:var(--muted);font-size:15px;max-width:430px}
+  .dz-actions{display:flex;flex-direction:column;align-items:center;gap:10px}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:11px;border:1px solid transparent;
+    font-size:14.5px;font-weight:700;padding:11px 18px;transition:background .15s,border-color .15s,transform .05s,opacity .15s;
+    text-decoration:none;line-height:1.2;white-space:nowrap;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn-primary{background:var(--accent);color:#fff;box-shadow:0 8px 18px -10px rgba(194,71,31,.7)}
+  .btn-primary:hover{background:var(--accent-deep)}
+  .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line-strong)}
+  .btn-ghost:hover{background:var(--surface-2);border-color:var(--ink)}
+  .btn-soft{background:var(--surface-2);color:var(--ink);border-color:var(--line)}
+  .btn-soft:hover{background:#f1ece1;border-color:var(--line-strong)}
+  .btn:disabled{opacity:.42;cursor:not-allowed;transform:none;box-shadow:none}
+  .dz-hint{font-size:12.5px;color:var(--faint)}
+  .kbd{font-family:var(--mono);font-size:11.5px;border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:5px;padding:1px 5px;background:#fff;color:var(--muted)}
+
+  /* ---------- workspace ---------- */
+  .workspace{padding:14px}
+  .stage-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:2px 2px 12px}
+  .segmented{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+  .segmented button{
+    border:0;background:transparent;color:var(--muted);font-size:13px;font-weight:700;padding:7px 14px;border-radius:8px;
+    transition:background .15s,color .15s;
+  }
+  .segmented button:hover{color:var(--ink)}
+  .segmented button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(29,27,23,.14)}
+  .stats{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .stat{font-family:var(--mono);font-size:12px;color:var(--muted);background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:5px 9px;white-space:nowrap}
+  .stat b{color:var(--ink);font-weight:700}
+  .stat.accent{color:var(--accent-deep);border-color:#f0cdbd;background:var(--accent-soft)}
+  .stat.accent b{color:var(--accent-deep)}
+  .canvas-wrap{position:relative;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);overflow:hidden;min-height:320px;display:grid;place-items:center;padding:10px}
+  #canvas{display:block;max-width:100%;max-height:74vh;width:auto;height:auto;border-radius:6px;box-shadow:0 6px 22px -14px rgba(29,27,23,.4)}
+  .busy{
+    position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+    background:rgba(255,253,248,.78);backdrop-filter:blur(3px);font-size:14px;font-weight:700;color:var(--ink);
+    opacity:0;pointer-events:none;transition:opacity .15s;
+  }
+  .busy.show{opacity:1;pointer-events:auto}
+  .spinner{width:30px;height:30px;border-radius:50%;border:3px solid var(--line-strong);border-top-color:var(--accent);animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .no-lines{
+    margin:12px 2px 2px;padding:11px 14px;border:1px solid #f0cdbd;background:var(--accent-soft);color:var(--accent-deep);
+    border-radius:10px;font-size:13px;font-weight:600;display:none;
+  }
+  .no-lines.show{display:block}
+
+  /* ---------- side panel ---------- */
+  .side{display:flex;flex-direction:column;gap:16px}
+  .panel{padding:18px}
+  .panel-title{display:flex;align-items:center;gap:8px;font-size:12px;font-family:var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);font-weight:700;margin:0 0 14px}
+  .export-stack{display:flex;flex-direction:column;gap:9px}
+  .btn-xl{padding:14px 18px;font-size:15.5px;border-radius:12px;width:100%}
+  .row{display:flex;gap:9px}
+  .row .btn{flex:1}
+  .file-meta{font-size:12.5px;color:var(--muted);margin:0 0 13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .file-meta b{color:var(--ink);font-weight:600}
+
+  .field{margin-bottom:17px}
+  .field:last-child{margin-bottom:2px}
+  .field-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:7px}
+  .field label{font-size:13.5px;font-weight:700;color:var(--ink)}
+  .field .val{font-family:var(--mono);font-size:12px;color:var(--accent-deep);background:var(--accent-soft);border-radius:6px;padding:1px 7px;font-weight:700}
+  .field .help{font-size:12px;color:var(--muted);margin:5px 0 0;line-height:1.5}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;margin:0;cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:99px;background:linear-gradient(to right,var(--accent) var(--pct,50%),var(--line) var(--pct,50%))}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:18px;height:18px;border-radius:50%;background:var(--surface);border:2px solid var(--accent);
+    margin-top:-6.5px;box-shadow:0 2px 6px rgba(29,27,23,.18);
+  }
+  input[type=range]::-moz-range-track{height:5px;border-radius:99px;background:var(--line)}
+  input[type=range]::-moz-range-progress{height:5px;border-radius:99px;background:var(--accent)}
+  input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--surface);border:2px solid var(--accent)}
+  input[type=range]:disabled{opacity:.45;cursor:not-allowed}
+
+  .tips{font-size:13px;color:var(--muted);margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
+  .tips li{display:flex;gap:9px;align-items:flex-start;line-height:1.55}
+  .tips li::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);flex:0 0 auto;margin-top:7px}
+  .tips b{color:var(--ink);font-weight:700}
+  .footnote{margin:18px 4px 0;font-size:12px;color:var(--faint);text-align:center}
+
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);background:var(--ink);color:#fff;font-size:13.5px;font-weight:600;
+    padding:11px 16px;border-radius:10px;box-shadow:0 14px 30px -12px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  [hidden]{display:none!important}
+
+  @media (max-width:980px){
+    .layout{grid-template-columns:1fr}
+    .side{order:2}
+    #canvas{max-height:64vh}
+    .topbar{align-items:flex-start}
+    .brand-title{font-size:21px}
+  }
+  @media (max-width:560px){
+    .page{padding:14px 12px 36px}
+    .dropzone{min-height:420px;padding:28px 18px}
+    .top-badges .badge:first-child{display:none}
+    .workspace{padding:10px}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 20L9.5 18.5 19 9l-4-4-9.5 9.5L4 20z"/><path d="M12.5 7.5l4 4"/><path d="M3 21h18" opacity=".35"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-eyebrow">Sketch → CAD</div>
+        <div class="brand-title">手繪轉 DXF</div>
+      </div>
+    </div>
+    <div class="top-badges">
+      <span class="badge"><span class="dot"></span>全程在本機瀏覽器處理</span>
+      <span class="badge">不上傳・免安裝</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ===== left: stage ===== -->
+    <section class="card" aria-label="圖片與線段預覽">
+      <!-- empty state -->
+      <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="選擇或拖入照片">
+        <div class="dz-icon" aria-hidden="true">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-2.5 4 3.5"/>
+          </svg>
+        </div>
+        <h1 class="dz-title">把照片丟進來，抓出直線段</h1>
+        <p class="dz-sub">手繪草圖、格紋紙上的直線與斜線，自動轉成 CAD 裡可以一條一條拉動的 DXF 線段。尺寸數字、箭頭、格紋會自動忽略。</p>
+        <div class="dz-actions">
+          <button type="button" class="btn btn-primary" id="pickBtn">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>
+            選擇照片
+          </button>
+          <span class="dz-hint">或直接把照片拖到這裡・支援 <span class="kbd">Ctrl</span>+<span class="kbd">V</span> 貼上</span>
+        </div>
+      </div>
+
+      <!-- workspace -->
+      <div id="workspace" class="workspace" hidden>
+        <div class="stage-head">
+          <div class="segmented" role="tablist" aria-label="預覽模式">
+            <button type="button" data-view="photo" role="tab" aria-selected="false">原圖</button>
+            <button type="button" data-view="overlay" role="tab" aria-selected="true">疊合</button>
+            <button type="button" data-view="lines" role="tab" aria-selected="false">線段</button>
+          </div>
+          <div class="stats">
+            <span class="stat accent">線段 <b id="statCount">0</b> 條</span>
+            <span class="stat" id="statTime">— ms</span>
+            <span class="stat" id="statDim">—</span>
+          </div>
+        </div>
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="canvas" aria-label="線段擷取預覽"></canvas>
+          <div class="busy" id="busy"><div class="spinner"></div><span>分析線段中…</span></div>
+        </div>
+        <div class="no-lines" id="noLines">這組設定下沒有抓到夠長的線段。試著把「最短線段長度」調小，或把「筆畫粗細門檻」調低。</div>
+      </div>
+    </section>
+
+    <!-- ===== right: controls ===== -->
+    <aside class="side">
+      <section class="panel card">
+        <div class="panel-title">匯出</div>
+        <p class="file-meta" id="fileMeta">尚未載入照片</p>
+        <div class="export-stack">
+          <button type="button" class="btn btn-primary btn-xl" id="exportBtn" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/></svg>
+            匯出 DXF
+          </button>
+          <div class="row">
+            <button type="button" class="btn btn-soft" id="changeBtn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/></svg>
+              換一張照片
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel card">
+        <div class="panel-title">偵測設定</div>
+        <div class="field">
+          <div class="field-head">
+            <label for="rngSens">偵測靈敏度</label>
+            <span class="val" id="valSens">24</span>
+          </div>
+          <input type="range" id="rngSens" min="14" max="40" step="1" value="24">
+          <p class="help">筆跡要比背景深多少才列入。數字越小越靈敏（淡線也抓，但雜訊較多）。</p>
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="rngThick">筆畫粗細門檻</label>
+            <span class="val" id="valThick">1</span>
+          </div>
+          <input type="range" id="rngThick" min="0" max="3" step="1" value="1">
+          <p class="help">數字越大，只保留越粗的筆畫。深色格紋紙或雜點多時調高；細筆或淡線被抓不到時調低。</p>
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="rngMinLen">最短線段長度</label>
+            <span class="val" id="valMinLen">65 px</span>
+          </div>
+          <input type="range" id="rngMinLen" min="30" max="160" step="5" value="65">
+          <p class="help">比這個短的線段不輸出。調高可以濾掉手寫數字與小符號，但太短的圖形線也會被略過。</p>
+        </div>
+      </section>
+
+      <section class="panel card">
+        <div class="panel-title">它會抓什麼</div>
+        <ul class="tips">
+          <li><span><b>只抓直線段</b>：外框、斜邊、尺寸較長的線，每條都是獨立 LINE，進 CAD 可直接拉動端點。</span></li>
+          <li><span><b>忽略印刷格紋</b>：靠筆畫粗細與連續性過濾，不靠顏色，黑筆、藍筆都適用。</span></li>
+          <li><span><b>忽略數字與符號</b>：太短或彎曲的筆畫（手寫尺寸、箭頭、蝴蝶結符號）會被濾掉。</span></li>
+          <li><span><b>比例</b>：依照片像素輸出，不代表實際尺寸；重點是線段的位置與相對長度。</span></li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+  <p class="footnote">照片只在你的瀏覽器裡處理，不會傳到任何伺服器。建議正上方俯拍、光線均勻、避開陰影。</p>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" hidden>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ============================================================
+   Guo & Hall thinning LUTs (bit order matches mask below)
+   mask = [[8,4,2],[16,0,1],[32,64,128]]
+   ============================================================ */
+const GH_LUT1 = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,1,0,1,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,1,0,1,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,1,0,0,0,1,1,0,0,1,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,1,0,0,0,1,1,0,0,1,0,0,0];
+const GH_LUT2 = [0,0,0,0,0,1,0,1,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+
+const N8 = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const GH_BITS = [8,4,2,16,1,32,64,128];
+const MAXDIM = 1600;
+
+const $ = id => document.getElementById(id);
+const S = {
+  W:0, H:0,
+  src:null,            // canvas at processing size
+  ratio:null,          // Float32Array darkness ratio
+  fileName:'', baseName:'',
+  segs:[],
+  view:'overlay',
+  job:0,
+  busy:false,
+  lastMs:0,
+  hasImage:false
+};
+
+/* ============================================================
+   Base image preparation
+   ============================================================ */
+function boxBlur(src, W, H, r){
+  const ii = new Float64Array((W+1)*(H+1));
+  for(let y=0;y<H;y++){
+    let rowSum = 0;
+    const rowBase = y*W, iiRow = (y+1)*(W+1), iiPrev = y*(W+1);
+    for(let x=0;x<W;x++){
+      rowSum += src[rowBase+x];
+      ii[iiRow+x+1] = ii[iiPrev+x+1] + rowSum;
+    }
+  }
+  const out = new Float32Array(W*H);
+  for(let y=0;y<H;y++){
+    const y1 = Math.max(0, y-r), y2 = Math.min(H-1, y+r);
+    const r1 = (y2+1)*(W+1), r0 = y1*(W+1);
+    for(let x=0;x<W;x++){
+      const x1 = Math.max(0, x-r), x2 = Math.min(W-1, x+r);
+      const sum = ii[r1+x2+1] - ii[r0+x2+1] - ii[r1+x1] + ii[r0+x1];
+      out[y*W+x] = sum / ((y2-y1+1)*(x2-x1+1));
+    }
+  }
+  return out;
+}
+
+function prepareFromBitmap(bmp){
+  const sw = bmp.width, sh = bmp.height;
+  if(!sw || !sh) throw new Error('bad bitmap');
+  const scale = MAXDIM / Math.max(sw, sh);   // always normalise to 1600px max side
+  const W = Math.max(1, Math.round(sw*scale));
+  const H = Math.max(1, Math.round(sh*scale));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d', {willReadFrequently:true});
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);   // transparent PNGs behave like white paper
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, 0, 0, W, H);
+  const data = ctx.getImageData(0, 0, W, H).data;
+  const N = W*H;
+  const gray = new Float32Array(N);
+  for(let i=0, p=0; i<N; i++, p+=4){
+    gray[i] = 0.299*data[p] + 0.587*data[p+1] + 0.114*data[p+2];
+  }
+  const r = Math.max(10, Math.round(Math.min(W,H)*0.025));
+  const bg = boxBlur(gray, W, H, r);
+  const ratio = new Float32Array(N);
+  for(let i=0;i<N;i++){
+    const b = bg[i] > 1 ? bg[i] : 1;
+    ratio[i] = (b - gray[i]) / b;
+  }
+  return {W, H, src:c, ratio};
+}
+
+/* ============================================================
+   Detection pipeline (colour-agnostic, grayscale only)
+   ============================================================ */
+function erodeMask(m, W, H){
+  const out = new Uint8Array(W*H);
+  for(let y=1;y<H-1;y++){
+    const row = y*W;
+    for(let x=1;x<W-1;x++){
+      const i = row+x;
+      if(m[i] && m[i-1] && m[i+1] && m[i-W] && m[i+W]) out[i] = 1;
+    }
+  }
+  return out;
+}
+
+function filterComponents(e, W, H, minSize){
+  const N = W*H;
+  const visited = new Uint8Array(N);
+  const keep = new Uint8Array(N);
+  const stack = new Int32Array(N);
+  const comp = new Int32Array(N);
+  for(let start=0; start<N; start++){
+    if(!e[start] || visited[start]) continue;
+    let sp = 0, cc = 0;
+    stack[sp++] = start; visited[start] = 1;
+    while(sp > 0){
+      const cur = stack[--sp];
+      comp[cc++] = cur;
+      const cy = (cur / W) | 0, cx = cur - cy*W;
+      for(let k=0;k<8;k++){
+        const yy = cy + N8[k][0], xx = cx + N8[k][1];
+        if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+        const ni = yy*W + xx;
+        if(e[ni] && !visited[ni]){ visited[ni] = 1; stack[sp++] = ni; }
+      }
+    }
+    if(cc >= minSize){
+      for(let k=0;k<cc;k++) keep[comp[k]] = 1;
+    }
+  }
+  return keep;
+}
+
+function thinGH(skel, W, H){
+  let active = [];
+  for(let i=0;i<skel.length;i++) if(skel[i]) active.push(i);
+  let guard = 0;
+  while(active.length && guard++ < 300){
+    let changed = false;
+    for(let pass=0; pass<2; pass++){
+      const lut = pass === 0 ? GH_LUT1 : GH_LUT2;
+      const del = [];
+      for(let a=0; a<active.length; a++){
+        const i = active[a];
+        if(!skel[i]) continue;
+        const y = (i / W) | 0, x = i - y*W;
+        let code = 0;
+        for(let k=0;k<8;k++){
+          const yy = y + N8[k][0], xx = x + N8[k][1];
+          if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+          if(skel[yy*W+xx]) code |= GH_BITS[k];
+        }
+        if(lut[code]) del.push(i);
+      }
+      if(del.length){
+        for(let k=0;k<del.length;k++) skel[del[k]] = 0;
+        changed = true;
+        const nextActive = [];
+        for(let a=0;a<active.length;a++){ if(skel[active[a]]) nextActive.push(active[a]); }
+        active = nextActive;
+      }
+    }
+    if(!changed) break;
+  }
+}
+
+function neighborCount(skel, W, H){
+  const cnt = new Uint8Array(W*H);
+  for(let y=1;y<H-1;y++){
+    const row = y*W;
+    for(let x=1;x<W-1;x++){
+      const i = row+x;
+      if(!skel[i]) continue;
+      cnt[i] = skel[i-W-1] + skel[i-W] + skel[i-W+1] + skel[i-1] + skel[i+1] + skel[i+W-1] + skel[i+W] + skel[i+W+1];
+    }
+  }
+  return cnt;
+}
+
+function pruneSpurs(skel, W, H, maxLen){
+  for(let pass=0; pass<20; pass++){
+    const cnt = neighborCount(skel, W, H);
+    const ends = [];
+    for(let y=1;y<H-1;y++){
+      const row = y*W;
+      for(let x=1;x<W-1;x++){
+        const i = row+x;
+        if(skel[i] && cnt[i] === 1) ends.push(i);
+      }
+    }
+    if(!ends.length) break;
+    let removed = 0;
+    for(let e=0; e<ends.length; e++){
+      const start = ends[e];
+      if(!skel[start]) continue;
+      const path = [start];
+      let prev = -1, cur = start;
+      let isSpur = false;
+      while(true){
+        const cy = (cur / W) | 0, cx = cur - cy*W;
+        const nbs = [];
+        for(let k=0;k<8;k++){
+          const yy = cy + N8[k][0], xx = cx + N8[k][1];
+          if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+          const ni = yy*W + xx;
+          if(skel[ni] && ni !== prev) nbs.push(ni);
+        }
+        if(path.length > 1 && cnt[cur] >= 3){
+          isSpur = (path.length - 1) <= maxLen;
+          path.pop();              // junction pixel is kept
+          break;
+        }
+        if(nbs.length === 0) break;
+        if(nbs.length > 1) break;  // ambiguous, leave untouched
+        prev = cur; cur = nbs[0]; path.push(cur);
+        if(path.length > maxLen + 3) break;
+      }
+      if(isSpur && path.length > 0 && path.length <= maxLen){
+        const last = path[path.length-1];
+        const ly = (last / W) | 0, lx = last - ly*W;
+        const pset = new Set(path);
+        let touchesJunction = false;
+        for(let k=0;k<8;k++){
+          const yy = ly + N8[k][0], xx = lx + N8[k][1];
+          if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+          const ni = yy*W + xx;
+          if(cnt[ni] >= 3 && !pset.has(ni)){ touchesJunction = true; break; }
+        }
+        if(touchesJunction){
+          for(let k=0;k<path.length;k++) skel[path[k]] = 0;
+          removed += path.length;
+        }
+      }
+    }
+    if(removed === 0) break;
+  }
+}
+
+function extractEdges(skel, W, H){
+  const N = W*H;
+  const cnt = neighborCount(skel, W, H);
+  const node = new Uint8Array(N);
+  const interior = new Uint8Array(N);
+  for(let i=0;i<N;i++){
+    if(skel[i]){ if(cnt[i] !== 2) node[i] = 1; else interior[i] = 1; }
+  }
+  const edges = [];
+  const visited = new Uint8Array(N);
+
+  const comp = [];
+  const queue = [];
+  for(let start=0; start<N; start++){
+    if(!interior[start] || visited[start]) continue;
+    // BFS component
+    comp.length = 0; queue.length = 0;
+    queue.push(start); visited[start] = 1;
+    for(let head=0; head<queue.length; head++){
+      const cur = queue[head]; comp.push(cur);
+      const cy = (cur / W) | 0, cx = cur - cy*W;
+      for(let k=0;k<8;k++){
+        const yy = cy + N8[k][0], xx = cx + N8[k][1];
+        if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+        const ni = yy*W + xx;
+        if(interior[ni] && !visited[ni]){ visited[ni] = 1; queue.push(ni); }
+      }
+    }
+    const cset = new Set(comp);
+    const compNbrs = (p, list) => {
+      list.length = 0;
+      const py = (p / W) | 0, px = p - py*W;
+      for(let k=0;k<8;k++){
+        const yy = py + N8[k][0], xx = px + N8[k][1];
+        if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+        const ni = yy*W + xx;
+        if(cset.has(ni)) list.push(ni);
+      }
+    };
+    const tmp = [];
+    let startPx = -1;
+    for(let ci=0; ci<comp.length; ci++){
+      compNbrs(comp[ci], tmp);
+      if(tmp.length <= 1){ startPx = comp[ci]; break; }
+    }
+    let path;
+    if(startPx < 0){
+      // closed cycle
+      path = [comp[0]];
+      const inPath = new Set(path);
+      let prev = -1, cur = comp[0];
+      while(true){
+        const curY = (cur / W) | 0, curX = cur - curY*W;
+        let nxt = -1;
+        for(let k=0;k<8;k++){
+          const yy = curY + N8[k][0], xx = curX + N8[k][1];
+          if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+          const ni = yy*W + xx;
+          if(!cset.has(ni) || ni === prev) continue;
+          if(ni === comp[0]){ if(path.length > 2 && tmp.length === 1) nxt = ni; continue; }
+          if(!inPath.has(ni)){ nxt = ni; break; }
+        }
+        if(nxt < 0) break;
+        if(nxt === comp[0]){ path.push(nxt); break; }
+        path.push(nxt); inPath.add(nxt); prev = cur; cur = nxt;
+      }
+      if(path.length > 2) edges.push(path);
+      continue;
+    }
+    // open chain
+    path = [startPx];
+    const inPath = new Set(path);
+    let cur = startPx;
+    while(true){
+      const curY = (cur / W) | 0, curX = cur - curY*W;
+      let nxt = -1;
+      for(let k=0;k<8;k++){
+        const yy = curY + N8[k][0], xx = curX + N8[k][1];
+        if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+        const ni = yy*W + xx;
+        if(cset.has(ni) && !inPath.has(ni)){ nxt = ni; break; }
+      }
+      if(nxt < 0) break;
+      path.push(nxt); inPath.add(nxt); cur = nxt;
+    }
+    // attach adjacent node pixels at both ends
+    let first = path[0], last = path[path.length-1];
+    for(let k=0;k<8;k++){
+      const fy = (first / W) | 0, fx = first - fy*W;
+      const yy = fy + N8[k][0], xx = fx + N8[k][1];
+      if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+      if(node[yy*W+xx]){ path.unshift(yy*W+xx); break; }
+    }
+    for(let k=0;k<8;k++){
+      const ly2 = (last / W) | 0, lx2 = last - ly2*W;
+      const yy = ly2 + N8[k][0], xx = lx2 + N8[k][1];
+      if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+      if(node[yy*W+xx]){ path.push(yy*W+xx); break; }
+    }
+    edges.push(path);
+  }
+  // direct node-node adjacencies (four forward directions)
+  const FWD = [[0,1],[1,-1],[1,0],[1,1]];
+  for(let y=0;y<H;y++){
+    const row = y*W;
+    for(let x=0;x<W;x++){
+      const i = row+x;
+      if(!node[i]) continue;
+      for(let k=0;k<4;k++){
+        const yy = y + FWD[k][0], xx = x + FWD[k][1];
+        if(yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+        const ni = yy*W + xx;
+        if(node[ni]) edges.push([i, ni]);
+      }
+    }
+  }
+  return edges;
+}
+
+function rdpIndices(pts, eps){
+  const n = pts.length;
+  const keep = new Uint8Array(n);
+  keep[0] = 1; keep[n-1] = 1;
+  const stack = [0, n-1];
+  while(stack.length){
+    const b = stack.pop(), a = stack.pop();
+    if(b <= a + 1) continue;
+    const ax = pts[a][0], ay = pts[a][1], bx = pts[b][0], by = pts[b][1];
+    const dx = bx-ax, dy = by-ay;
+    const L = Math.hypot(dx, dy);
+    let maxD = -1, idx = -1;
+    for(let i=a+1; i<b; i++){
+      const px = pts[i][0], py = pts[i][1];
+      const dd = L < 1e-9 ? Math.hypot(px-ax, py-ay) : Math.abs(dy*(px-ax) - dx*(py-ay)) / L;
+      if(dd > maxD){ maxD = dd; idx = i; }
+    }
+    if(maxD > eps && idx > a){
+      keep[idx] = 1;
+      stack.push(a, idx, idx, b);
+    }
+  }
+  const out = [];
+  for(let i=0;i<n;i++) if(keep[i]) out.push(i);
+  return out;
+}
+
+function fitLine(pts){
+  const n = pts.length;
+  if(!n) return null;
+  let sx = 0, sy = 0;
+  for(let i=0;i<n;i++){ sx += pts[i][0]; sy += pts[i][1]; }
+  const mx = sx/n, my = sy/n;
+  let sxx = 0, sxy = 0, syy = 0;
+  for(let i=0;i<n;i++){
+    const dx = pts[i][0]-mx, dy = pts[i][1]-my;
+    sxx += dx*dx; sxy += dx*dy; syy += dy*dy;
+  }
+  const ang = 0.5 * Math.atan2(2*sxy, sxx - syy);
+  const ux = Math.cos(ang), uy = Math.sin(ang);
+  let tmin = Infinity, tmax = -Infinity;
+  for(let i=0;i<n;i++){
+    const t = (pts[i][0]-mx)*ux + (pts[i][1]-my)*uy;
+    if(t < tmin) tmin = t;
+    if(t > tmax) tmax = t;
+  }
+  const p0 = [mx + ux*tmin, my + uy*tmin];
+  const p1 = [mx + ux*tmax, my + uy*tmax];
+  let res = 0;
+  for(let i=0;i<n;i++){
+    const d = Math.abs((pts[i][0]-mx)*(-uy) + (pts[i][1]-my)*ux);
+    if(d > res) res = d;
+  }
+  return {p0, p1, len: tmax - tmin, res};
+}
+
+function makeSeg(sup){
+  const f = fitLine(sup);
+  if(!f || f.len < 1e-6) return null;
+  return {p0:f.p0, p1:f.p1, len:f.len, res:f.res, sup};
+}
+
+function endpointMinDist(s1, s2){
+  let d = Infinity;
+  const a = [s1.p0, s1.p1], b = [s2.p0, s2.p1];
+  for(let i=0;i<2;i++) for(let j=0;j<2;j++){
+    const dx = a[i][0]-b[j][0], dy = a[i][1]-b[j][1];
+    const dd = dx*dx + dy*dy;
+    if(dd < d) d = dd;
+  }
+  return Math.sqrt(d);
+}
+
+function bridgeOK(pa, pb, keep, W, H){
+  const dx = pb[0]-pa[0], dy = pb[1]-pa[1];
+  const L = Math.hypot(dx, dy);
+  if(L > 140) return false;
+  const ns = Math.max(2, Math.ceil(L/2));
+  let hit = 0, total = 0;
+  for(let k=1; k<ns; k++){
+    const f = k/ns;
+    const xi = Math.round(pa[0] + dx*f), yi = Math.round(pa[1] + dy*f);
+    let ok = false;
+    for(let oy=-3; oy<=3 && !ok; oy++){
+      const yy = yi + oy;
+      if(yy < 0 || yy >= H) continue;
+      const row = yy*W;
+      for(let ox=-3; ox<=3; ox++){
+        const xx = xi + ox;
+        if(xx < 0 || xx >= W) continue;
+        if(keep[row+xx]){ ok = true; break; }
+      }
+    }
+    if(ok) hit++;
+    total++;
+  }
+  return total > 0 ? (hit/total) >= 0.78 : false;
+}
+
+function mergeSegments(segs, keep, W, H){
+  const MAX_GAP = 16, MAX_ANG = 12*Math.PI/180, MAX_OFF = 6.5;
+  let changed = true, guard = 0;
+  while(changed && guard++ < 400){
+    changed = false;
+    segs.sort((a,b) => b.len - a.len);
+    let i = 0;
+    while(i < segs.length){
+      let j = i + 1, merged = false;
+      while(j < segs.length){
+        const s1 = segs[i], s2 = segs[j];
+        const dminE = endpointMinDist(s1, s2);
+        if(dminE > 140 + Math.max(s1.len, s2.len)){ j++; continue; }
+        const u1x = (s1.p1[0]-s1.p0[0])/s1.len, u1y = (s1.p1[1]-s1.p0[1])/s1.len;
+        const u2x = (s2.p1[0]-s2.p0[0])/s2.len, u2y = (s2.p1[1]-s2.p0[1])/s2.len;
+        const dot = Math.abs(u1x*u2x + u1y*u2y);
+        const ang = Math.acos(Math.min(1, dot));
+        if(ang > MAX_ANG){ j++; continue; }
+        // distance of s2 endpoints to line1 and vice versa
+        const n1x = -u1y, n1y = u1x, n2x = -u2y, n2y = u2x;
+        const off1a = Math.abs((s2.p0[0]-s1.p0[0])*n1x + (s2.p0[1]-s1.p0[1])*n1y);
+        const off1b = Math.abs((s2.p1[0]-s1.p0[0])*n1x + (s2.p1[1]-s1.p0[1])*n1y);
+        const off2a = Math.abs((s1.p0[0]-s2.p0[0])*n2x + (s1.p0[1]-s2.p0[1])*n2y);
+        const off2b = Math.abs((s1.p1[0]-s2.p0[0])*n2x + (s1.p1[1]-s2.p0[1])*n2y);
+        const off = Math.max(off1a, off1b, off2a, off2b);
+        if(off > MAX_OFF){ j++; continue; }
+        // gap along s1 direction
+        const t1a = 0, t1b = s1.len;
+        const t2a = (s2.p0[0]-s1.p0[0])*u1x + (s2.p0[1]-s1.p0[1])*u1y;
+        const t2b = (s2.p1[0]-s1.p0[0])*u1x + (s2.p1[1]-s1.p0[1])*u1y;
+        const t2min = Math.min(t2a, t2b), t2max = Math.max(t2a, t2b);
+        const gap = Math.max(t2min - t1b, t1a - t2max);
+        const minLen = Math.min(s1.len, s2.len);
+        let cond = ((gap <= MAX_GAP && dminE <= MAX_GAP + 3) || gap < -0.25*minLen);
+        if(!cond && off <= MAX_OFF - 1.0 && ang <= (MAX_ANG - 4*Math.PI/180) && gap > MAX_GAP && gap <= 140 && s1.len >= 40 && s2.len >= 40){
+          // closest endpoint pair, bridge only if ink supports the gap
+          const pairs = [[s1.p0, s2.p0],[s1.p0, s2.p1],[s1.p1, s2.p0],[s1.p1, s2.p1]];
+          let bi = 0, bd = Infinity;
+          for(let k=0;k<4;k++){
+            const dx = pairs[k][0][0]-pairs[k][1][0], dy = pairs[k][0][1]-pairs[k][1][1];
+            const dd = dx*dx + dy*dy;
+            if(dd < bd){ bd = dd; bi = k; }
+          }
+          if(bridgeOK(pairs[bi][0], pairs[bi][1], keep, W, H)) cond = true;
+        }
+        if(cond){
+          const sup = s1.sup.concat(s2.sup);
+          const ns = makeSeg(sup);
+          if(ns){ segs[i] = ns; }
+          segs.splice(j, 1);
+          changed = true; merged = true;
+          break;
+        }
+        j++;
+      }
+      if(!merged) i++;
+    }
+  }
+  return segs;
+}
+
+function snapSegments(segs, W, H){
+  const n = segs.length;
+  if(!n) return segs;
+  const ends = [];   // {x,y,si,k}
+  for(let i=0;i<n;i++){
+    ends.push({x:segs[i].p0[0], y:segs[i].p0[1], si:i, k:'p0'});
+    ends.push({x:segs[i].p1[0], y:segs[i].p1[1], si:i, k:'p1'});
+  }
+  const m = ends.length;
+  const parent = new Int32Array(m);
+  for(let i=0;i<m;i++) parent[i] = i;
+  const find = a => { while(parent[a] !== a){ parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const R = 8;
+  for(let a=0;a<m;a++){
+    for(let b=a+1;b<m;b++){
+      if(ends[a].si === ends[b].si) continue;
+      const dx = ends[a].x-ends[b].x, dy = ends[a].y-ends[b].y;
+      if(dx*dx + dy*dy <= R*R){
+        const ra = find(a), rb = find(b);
+        if(ra !== rb) parent[ra] = rb;
+      }
+    }
+  }
+  const groups = new Map();
+  for(let a=0;a<m;a++){
+    const r = find(a);
+    let g = groups.get(r);
+    if(!g){ g = {sx:0, sy:0, c:0, members:[]}; groups.set(r, g); }
+    g.sx += ends[a].x; g.sy += ends[a].y; g.c++; g.members.push(a);
+  }
+  for(const g of groups.values()){
+    if(g.c >= 2){
+      const cx = g.sx/g.c, cy = g.sy/g.c;
+      for(const a of g.members){
+        const e = ends[a];
+        segs[e.si][e.k] = [cx, cy];
+      }
+    }
+  }
+  // T-junction: endpoint close to interior of another segment
+  for(let i=0;i<n;i++){
+    for(const k of ['p0','p1']){
+      const p = segs[i][k];
+      let best = null, bestD = 5;
+      for(let j=0;j<n;j++){
+        if(j === i) continue;
+        const t = segs[j];
+        const L = t.len; if(L < 1e-6) continue;
+        const ux = (t.p1[0]-t.p0[0])/L, uy = (t.p1[1]-t.p0[1])/L;
+        const vx = p[0]-t.p0[0], vy = p[1]-t.p0[1];
+        const u = vx*ux + vy*uy;
+        if(u <= 1 || u >= L-1) continue;
+        const d = Math.abs(vx*(-uy) + vy*ux);
+        if(d < bestD){ best = [t.p0[0] + ux*u, t.p0[1] + uy*u]; bestD = d; }
+      }
+      if(best) segs[i][k] = best;
+    }
+  }
+  for(const s of segs){
+    s.len = Math.hypot(s.p1[0]-s.p0[0], s.p1[1]-s.p0[1]);
+  }
+  return segs;
+}
+
+function detectLines(ratio, W, H, opt){
+  const N = W*H;
+  const sens = opt.sens;           // 0.14 .. 0.40
+  const thick = opt.thick;         // 0 .. 3
+  const minLen = opt.minLen;       // px at 1600px scale
+  const bd = Math.max(4, Math.round(Math.min(W,H)*0.004));
+
+  // 1) adaptive-depth binary mask (dark strokes relative to local paper)
+  const m = new Uint8Array(N);
+  for(let y=bd; y<H-bd; y++){
+    const row = y*W;
+    for(let x=bd; x<W-bd; x++){
+      if(ratio[row+x] > sens) m[row+x] = 1;
+    }
+  }
+  // 2) thickness filter: erosion removes thin printed grid strokes
+  let e = m;
+  for(let t=0; t<thick; t++) e = erodeMask(e, W, H);
+  // 3) drop tiny blobs (dash fragments of the printed grid)
+  const keep = filterComponents(e, W, H, 40);
+  // 4) skeleton + spur pruning
+  const skel = keep.slice();
+  thinGH(skel, W, H);
+  pruneSpurs(skel, W, H, 15);
+  // 5) graph tracing -> polylines -> straight pieces
+  const edges = extractEdges(skel, W, H);
+  const cands = [];
+  for(let ei=0; ei<edges.length; ei++){
+    const path = edges[ei];
+    if(path.length < 3) continue;
+    const pts = new Array(path.length);
+    for(let k=0;k<path.length;k++){
+      const idx = path[k];
+      const y = (idx / W) | 0;
+      pts[k] = [idx - y*W, y];
+    }
+    const ids = rdpIndices(pts, 2.8);
+    for(let k=0;k<ids.length-1;k++){
+      const a = ids[k], b = ids[k+1];
+      if(b <= a) continue;
+      const sup = pts.slice(a, b+1);
+      if(sup.length < 2) continue;
+      const L = Math.hypot(sup[sup.length-1][0]-sup[0][0], sup[sup.length-1][1]-sup[0][1]);
+      if(L >= 6) cands.push(sup);
+    }
+  }
+  let segs = [];
+  for(let i=0;i<cands.length;i++){
+    const s = makeSeg(cands[i]);
+    if(s && s.len >= 8) segs.push(s);
+  }
+  // 6) merge collinear / bridged pieces
+  const preMerge = segs.length;
+  segs = mergeSegments(segs, keep, W, H);
+  const postMerge = segs.length;
+  // 7) final filter: minimum length + straightness
+  //    short pieces are kept only when they connect two long segments (small real edges at corners)
+  const primary = [];
+  const shortC = [];
+  for(let i=0;i<segs.length;i++){
+    const s = segs[i];
+    if(s.res > Math.max(5, 0.02 * s.len)) continue;
+    const item = {p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]], len:s.len};
+    if(s.len >= minLen) primary.push(item);
+    else if(s.len >= Math.max(30, minLen*0.4)) shortC.push(item);
+  }
+  const attachedToPrimary = p => {
+    for(let i=0;i<primary.length;i++){
+      const t = primary[i];
+      if(Math.hypot(p[0]-t.p0[0], p[1]-t.p0[1]) <= 14) return true;
+      if(Math.hypot(p[0]-t.p1[0], p[1]-t.p1[1]) <= 14) return true;
+      const L = t.len; if(L < 1e-6) continue;
+      const ux = (t.p1[0]-t.p0[0])/L, uy = (t.p1[1]-t.p0[1])/L;
+      const vx = p[0]-t.p0[0], vy = p[1]-t.p0[1];
+      const u = vx*ux + vy*uy;
+      if(u > 0 && u < L && Math.abs(vx*(-uy) + vy*ux) <= 6) return true;
+    }
+    return false;
+  };
+  for(let i=0;i<shortC.length;i++){
+    if(attachedToPrimary(shortC[i].p0) && attachedToPrimary(shortC[i].p1)) primary.push(shortC[i]);
+  }
+  let out = primary;
+  const preSnap = out.length;
+  window.__sketchDebug.lastStages = { mask: sumBits(m), keep: sumBits(keep), skel: sumBits(skel), edges: edges.length, cands: cands.length, preMerge, postMerge, preSnap, out: out.length };
+  // 8) tidy corners and T junctions
+  out = snapSegments(out, W, H);
+  // drop tiny segments created by snapping and segments glued to photo border
+  out = out.filter(s => s.len >= Math.min(minLen, 20) && !nearBorder(s, W, H, bd + 10));
+  return out.map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
+}
+
+function sumBits(a){ let c=0; for(let i=0;i<a.length;i++) c += a[i] ? 1 : 0; return c; }
+
+function nearBorder(s, W, H, margin){
+  const inB = p => p[0] < margin || p[1] < margin || p[0] > W-margin || p[1] > H-margin;
+  return inB(s.p0) && inB(s.p1);
+}
+
+/* ============================================================
+   DXF writer (AutoCAD R12 ASCII, unitless coordinates)
+   ============================================================ */
+function buildDXF(segs, W, H){
+  const L = [];
+  const add = (code, val) => { L.push(String(code)); L.push(String(val)); };
+  const num = v => Number(v).toFixed(3);
+  add(0,'SECTION'); add(2,'HEADER');
+  add(9,'$ACADVER'); add(1,'AC1009');
+  add(0,'ENDSEC');
+  add(0,'SECTION'); add(2,'TABLES');
+  add(0,'TABLE'); add(2,'LAYER'); add(70,'2');
+  add(0,'LAYER'); add(2,'0'); add(70,'0'); add(62,'7'); add(6,'CONTINUOUS');
+  add(0,'LAYER'); add(2,'SKETCH_LINES'); add(70,'0'); add(62,'7'); add(6,'CONTINUOUS');
+  add(0,'ENDTAB');
+  add(0,'ENDSEC');
+  add(0,'SECTION'); add(2,'ENTITIES');
+  for(let i=0;i<segs.length;i++){
+    const s = segs[i];
+    add(0,'LINE'); add(8,'SKETCH_LINES');
+    add(10, num(s.p0[0])); add(20, num(H - s.p0[1])); add(30,'0.000');
+    add(11, num(s.p1[0])); add(21, num(H - s.p1[1])); add(31,'0.000');
+  }
+  add(0,'ENDSEC');
+  add(0,'EOF');
+  return L.join('\r\n') + '\r\n';
+}
+
+/* ============================================================
+   Rendering
+   ============================================================ */
+function draw(){
+  const cv = $('canvas');
+  if(!S.src) return;
+  cv.width = S.W; cv.height = S.H;
+  const ctx = cv.getContext('2d');
+  const mode = S.view;
+  if(mode === 'lines'){
+    ctx.fillStyle = '#0e1726'; ctx.fillRect(0,0,S.W,S.H);
+    // faint CAD grid
+    const step = 50;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,0.055)';
+    ctx.beginPath();
+    for(let x=step; x<S.W; x+=step){ ctx.moveTo(x+.5, 0); ctx.lineTo(x+.5, S.H); }
+    for(let y=step; y<S.H; y+=step){ ctx.moveTo(0, y+.5); ctx.lineTo(S.W, y+.5); }
+    ctx.stroke();
+  } else {
+    ctx.drawImage(S.src, 0, 0);
+    if(mode === 'overlay'){
+      ctx.fillStyle = 'rgba(255,253,248,0.30)';
+      ctx.fillRect(0,0,S.W,S.H);
+    }
+  }
+  if(mode === 'photo') return;
+  const sc = Math.max(S.W, S.H) / 1600;
+  const lw = 2.6 * Math.max(0.85, sc);
+  for(let i=0;i<S.segs.length;i++){
+    const s = S.segs[i];
+    ctx.lineCap = 'round';
+    if(mode === 'overlay'){
+      ctx.strokeStyle = 'rgba(255,253,248,0.85)';
+      ctx.lineWidth = lw + 3.2;
+      ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
+      ctx.strokeStyle = '#d8431b';
+      ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
+    } else {
+      ctx.strokeStyle = '#eef2f8';
+      ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
+      // endpoints as little grips, similar to CAD
+      ctx.fillStyle = '#ffb703';
+      ctx.beginPath(); ctx.arc(s.p0[0], s.p0[1], lw*1.7, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(s.p1[0], s.p1[1], lw*1.7, 0, Math.PI*2); ctx.fill();
+    }
+  }
+}
+
+/* ============================================================
+   Processing orchestration
+   ============================================================ */
+function currentOpts(){
+  return {
+    sens: Number($('rngSens').value) / 100,
+    thick: Number($('rngThick').value),
+    minLen: Number($('rngMinLen').value)
+  };
+}
+
+function setBusy(on, text){
+  S.busy = on;
+  const b = $('busy');
+  if(text) b.querySelector('span').textContent = text;
+  b.classList.toggle('show', on);
+}
+
+let debounceTimer = null;
+function scheduleReprocess(){
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => { reprocess(); }, 220);
+}
+
+async function reprocess(){
+  if(!S.hasImage) return;
+  const job = ++S.job;
+  setBusy(true, '分析線段中…');
+  $('exportBtn').disabled = true;
+  $('noLines').classList.remove('show');
+  await new Promise(r => requestAnimationFrame(() => setTimeout(r, 20)));
+  if(job !== S.job) return;
+  const t0 = performance.now();
+  let segs = [];
+  try {
+    segs = detectLines(S.ratio, S.W, S.H, currentOpts());
+  } catch(err){
+    console.error(err);
+    toast('分析時發生錯誤，請換一張照片試試');
+  }
+  const ms = Math.round(performance.now() - t0);
+  if(job !== S.job) return;
+  S.segs = segs;
+  S.lastMs = ms;
+  setBusy(false);
+  draw();
+  updateStats();
+}
+
+function updateStats(){
+  $('statCount').textContent = S.segs.length;
+  $('statTime').textContent = S.lastMs + ' ms';
+  $('statDim').textContent = S.W + ' × ' + S.H + ' px';
+  $('exportBtn').disabled = S.segs.length === 0 || S.busy;
+  $('noLines').classList.toggle('show', S.hasImage && S.segs.length === 0 && !S.busy);
+}
+
+async function handleFile(file){
+  if(!file){ return; }
+  if(!file.type || !file.type.startsWith('image/')){
+    toast('請選擇圖片檔案（JPG / PNG）');
+    return;
+  }
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file);
+  } catch(e){
+    // fallback via <img>
+    try {
+      const url = URL.createObjectURL(file);
+      bmp = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => { resolve(im); };
+        im.onerror = () => reject(new Error('decode failed'));
+        im.src = url;
+      });
+      URL.revokeObjectURL(url);
+    } catch(e2){
+      toast('無法讀取這張圖片，請換 JPG / PNG 再試');
+      return;
+    }
+  }
+  let prep;
+  try { prep = prepareFromBitmap(bmp); }
+  catch(e){ toast('圖片尺寸異常，無法處理'); return; }
+  S.W = prep.W; S.H = prep.H; S.src = prep.src; S.ratio = prep.ratio;
+  S.hasImage = true;
+  S.fileName = file.name || 'photo';
+  S.baseName = (S.fileName.replace(/\.[^.]+$/, '') || 'sketch');
+  S.segs = [];
+  S.view = 'overlay';
+  $('fileMeta').innerHTML = '<b>' + escapeHtml(S.fileName) + '</b>　→　' + S.W + '×' + S.H + ' 處理尺寸';
+  $('dropzone').hidden = true;
+  $('workspace').hidden = false;
+  document.querySelectorAll('.segmented button').forEach(b => b.setAttribute('aria-selected', b.dataset.view === 'overlay' ? 'true' : 'false'));
+  $('exportBtn').disabled = true;
+  await reprocess();
+}
+
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function exportDXF(){
+  if(!S.segs.length) return;
+  const dxf = buildDXF(S.segs, S.W, S.H);
+  const blob = new Blob([dxf], {type:'application/dxf;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = S.baseName + '_lines.dxf';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  toast('已匯出 ' + S.segs.length + ' 條線段 → ' + S.baseName + '_lines.dxf');
+}
+
+let toastTimer = null;
+function toast(msg){
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+function updateRangeFill(input){
+  const min = Number(input.min), max = Number(input.max), val = Number(input.value);
+  const pct = ((val - min) / (max - min)) * 100;
+  input.style.setProperty('--pct', pct + '%');
+}
+
+/* ============================================================
+   Wiring
+   ============================================================ */
+function init(){
+  const fileInput = $('fileInput');
+  const openPicker = () => fileInput.click();
+  $('pickBtn').addEventListener('click', e => { e.stopPropagation(); openPicker(); });
+  $('dropzone').addEventListener('click', openPicker);
+  $('dropzone').addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); openPicker(); } });
+  $('changeBtn').addEventListener('click', openPicker);
+  fileInput.addEventListener('change', () => {
+    const f = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if(f) handleFile(f);
+  });
+  $('exportBtn').addEventListener('click', exportDXF);
+
+  // drag & drop anywhere on the page
+  let dragDepth = 0;
+  window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+  window.addEventListener('dragover', e => { e.preventDefault(); });
+  window.addEventListener('dragleave', e => { e.preventDefault(); dragDepth = Math.max(0, dragDepth - 1); if(dragDepth === 0) document.body.classList.remove('dragging'); });
+  window.addEventListener('drop', e => {
+    e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) handleFile(f);
+  });
+
+  // paste image
+  window.addEventListener('paste', e => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if(!items) return;
+    for(let i=0;i<items.length;i++){
+      if(items[i].type && items[i].type.startsWith('image/')){
+        const f = items[i].getAsFile();
+        if(f){ e.preventDefault(); handleFile(f); }
+        break;
+      }
+    }
+  });
+
+  // view switch
+  document.querySelectorAll('.segmented button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      S.view = btn.dataset.view;
+      document.querySelectorAll('.segmented button').forEach(b => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
+      draw();
+    });
+  });
+
+  // sliders
+  const sens = $('rngSens'), thick = $('rngThick'), minLen = $('rngMinLen');
+  const onSens = () => { $('valSens').textContent = sens.value; updateRangeFill(sens); if(S.hasImage) scheduleReprocess(); };
+  const onThick = () => { $('valThick').textContent = thick.value; updateRangeFill(thick); if(S.hasImage) scheduleReprocess(); };
+  const onMinLen = () => { $('valMinLen').textContent = minLen.value + ' px'; updateRangeFill(minLen); if(S.hasImage) scheduleReprocess(); };
+  sens.addEventListener('input', onSens);
+  thick.addEventListener('input', onThick);
+  minLen.addEventListener('input', onMinLen);
+  [sens, thick, minLen].forEach(updateRangeFill);
+}
+
+/* debug hook for automated checks (harmless in production) */
+window.__sketchDebug = {
+  state: () => ({ segs: S.segs.map(s => ({p0:s.p0, p1:s.p1, len:s.len})), W:S.W, H:S.H, ms:S.lastMs, busy:S.busy, view:S.view, hasImage:S.hasImage, stages: window.__sketchDebug.lastStages }),
+  dxf: () => buildDXF(S.segs, S.W, S.H),
+  handles: () => ({ sens:$('rngSens'), thick:$('rngThick'), minLen:$('rngMinLen') })
+};
+
+document.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+</body>
+</html>

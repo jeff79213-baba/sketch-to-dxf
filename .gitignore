@@ -1,0 +1,14 @@
+# 環境與機密（不可上傳）
+.env
+.env.*
+node_modules/
+*-adminsdk-*.json
+opencode-sk-*.json
+*.key
+*.pem
+*.p12
+
+# 系統檔案
+.DS_Store
+Thumbs.db
+desktop.ini
