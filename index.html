@@ -134,6 +134,14 @@
 
   .field{margin-bottom:17px}
   .field:last-child{margin-bottom:2px}
+  .switch{position:relative;display:inline-block;width:42px;height:24px;flex:0 0 auto}
+  .switch input{position:absolute;opacity:0;width:0;height:0}
+  .switch .track{position:absolute;inset:0;border-radius:999px;background:var(--line-strong);transition:background .18s;cursor:pointer}
+  .switch .track::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(29,27,23,.3);transition:transform .18s}
+  .switch input:checked + .track{background:var(--accent)}
+  .switch input:checked + .track::after{transform:translateX(18px)}
+  .switch input:focus-visible + .track{outline:2px solid var(--ink);outline-offset:2px}
+  .iso-field{padding-bottom:15px;margin-bottom:15px;border-bottom:1px solid var(--line)}
   .field-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:7px}
   .field label{font-size:13.5px;font-weight:700;color:var(--ink)}
   .field .val{font-family:var(--mono);font-size:12px;color:var(--accent-deep);background:var(--accent-soft);border-radius:6px;padding:1px 7px;font-weight:700}
@@ -263,6 +271,16 @@
 
       <section class="panel card">
         <div class="panel-title">偵測設定</div>
+        <div class="field iso-field">
+          <div class="field-head">
+            <label for="chkIso">等角平面角度矯正</label>
+            <label class="switch" title="等角平面角度矯正">
+              <input type="checkbox" id="chkIso" checked>
+              <span class="track"></span>
+            </label>
+          </div>
+          <p class="help">線段只保留等角圖的三軸方向（30°／90°／150°），自動校正照片歪斜並對齊；其他角度的線段忽略。</p>
+        </div>
         <div class="field">
           <div class="field-head">
             <label for="rngSens">偵測靈敏度</label>
@@ -292,6 +310,7 @@
       <section class="panel card">
         <div class="panel-title">它會抓什麼</div>
         <ul class="tips">
+          <li><span><b>等角角度對齊</b>：線段一律對齊 30°／90°／150° 三個等角軸向，照片歪斜會自動校正；其他角度忽略（可關閉）。</span></li>
           <li><span><b>只抓直線段</b>：外框、斜邊、尺寸較長的線，每條都是獨立 LINE，進 CAD 可直接拉動端點。</span></li>
           <li><span><b>忽略印刷格紋</b>：靠筆畫粗細與連續性過濾，不靠顏色，黑筆、藍筆都適用。</span></li>
           <li><span><b>忽略數字與符號</b>：太短或彎曲的筆畫（手寫尺寸、箭頭、蝴蝶結符號）會被濾掉。</span></li>
@@ -332,7 +351,10 @@ const S = {
   job:0,
   busy:false,
   lastMs:0,
-  hasImage:false
+  hasImage:false,
+  outW:0, outH:0,          // output (possibly rectified) coordinate space
+  outCanvas:null,
+  isoInfo:null
 };
 
 /* ============================================================
@@ -815,7 +837,7 @@ function mergeSegments(segs, keep, W, H){
   return segs;
 }
 
-function snapSegments(segs, W, H){
+function snapSegments(segs, W, H, R = 8, projR = 5){
   const n = segs.length;
   if(!n) return segs;
   const ends = [];   // {x,y,si,k}
@@ -827,7 +849,6 @@ function snapSegments(segs, W, H){
   const parent = new Int32Array(m);
   for(let i=0;i<m;i++) parent[i] = i;
   const find = a => { while(parent[a] !== a){ parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
-  const R = 8;
   for(let a=0;a<m;a++){
     for(let b=a+1;b<m;b++){
       if(ends[a].si === ends[b].si) continue;
@@ -858,7 +879,7 @@ function snapSegments(segs, W, H){
   for(let i=0;i<n;i++){
     for(const k of ['p0','p1']){
       const p = segs[i][k];
-      let best = null, bestD = 5;
+      let best = null, bestD = projR;
       for(let j=0;j<n;j++){
         if(j === i) continue;
         const t = segs[j];
@@ -968,7 +989,200 @@ function detectLines(ratio, W, H, opt){
   out = snapSegments(out, W, H);
   // drop tiny segments created by snapping and segments glued to photo border
   out = out.filter(s => s.len >= Math.min(minLen, 20) && !nearBorder(s, W, H, bd + 10));
-  return out.map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
+  const rawOut = out.map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
+  // 9) isometric-plane angle correction (30° / 90° / 150° axes)
+  if(opt.iso && rawOut.length) return rectifyIsometric(rawOut, W, H, opt);
+  return {segs:rawOut, W, H, transform:null};
+}
+
+/* ============================================================
+   Isometric-plane rectification
+   All real segments lie on the three isometric axes (directions
+   spaced 60° apart, i.e. 30° / 90° / 150° on paper).  A photo
+   rotates / skews them; we estimate one affine transform that maps
+   the observed axes back onto the exact isometric triad, then snap
+   every segment to its exact axis angle.
+   ============================================================ */
+function solve4x4(A, b){
+  // Gaussian elimination with partial pivoting
+  const M = [A[0].slice(), A[1].slice(), A[2].slice(), A[3].slice()];
+  const x = b.slice();
+  for(let col=0; col<4; col++){
+    let piv = col;
+    for(let r=col+1; r<4; r++) if(Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+    if(Math.abs(M[piv][col]) < 1e-12) return null;
+    if(piv !== col){ const tm = M[piv]; M[piv] = M[col]; M[col] = tm; const tv = x[piv]; x[piv] = x[col]; x[col] = tv; }
+    const diag = M[col][col];
+    for(let r=col+1; r<4; r++){
+      const f = M[r][col] / diag;
+      if(f === 0) continue;
+      for(let c=col; c<4; c++) M[r][c] -= f * M[col][c];
+      x[r] -= f * x[col];
+    }
+  }
+  const out = [0,0,0,0];
+  for(let r=3; r>=0; r--){
+    let sum = x[r];
+    for(let c=r+1; c<4; c++) sum -= M[r][c] * out[c];
+    out[r] = sum / M[r][r];
+  }
+  return out;
+}
+
+function estimateIsoPhase(segs, minFit){
+  let cx = 0, cy = 0, tw = 0;
+  for(let i=0;i<segs.length;i++){
+    const s = segs[i]; if(s.len < minFit) continue;
+    const ang = Math.atan2(s.p1[1]-s.p0[1], s.p1[0]-s.p0[0]);
+    const w = s.len;
+    cx += w * Math.cos(6*ang); cy += w * Math.sin(6*ang); tw += w;
+  }
+  if(tw <= 0) return {phase:30, weight:0};
+  const norm60 = a => ((a % 60) + 60) % 60;
+  let phase = norm60((Math.atan2(cy, cx) / 6) * 180 / Math.PI);
+  // refine: use only segments close to the detected triad
+  for(let it=0; it<3; it++){
+    let zx = 0, zy = 0, wsum = 0;
+    for(let i=0;i<segs.length;i++){
+      const s = segs[i]; if(s.len < minFit) continue;
+      const deg = Math.atan2(s.p1[1]-s.p0[1], s.p1[0]-s.p0[0]) * 180 / Math.PI;
+      let diff = norm60(norm60(deg) - phase);
+      if(diff > 30) diff -= 60;
+      if(Math.abs(diff) <= 7){
+        const a6 = 6 * deg * Math.PI / 180;
+        zx += s.len * Math.cos(a6); zy += s.len * Math.sin(a6); wsum += s.len;
+      }
+    }
+    if(wsum > 0) phase = norm60((Math.atan2(zy, zx) / 6) * 180 / Math.PI);
+  }
+  return {phase, weight:tw};
+}
+
+function fitIsoTransform(segs, W, H, opt){
+  const minFit = Math.max(55, opt.minLen * 0.75);
+  const {phase} = estimateIsoPhase(segs, minFit);
+  const deltaDeg = 30 - phase;                     // rotate observed triad onto 30/90/150
+  const delta = deltaDeg * Math.PI / 180;
+  const c0 = Math.cos(delta), s0 = Math.sin(delta);
+  const m0 = [c0, -s0, s0, c0];                    // regularisation target = pure rotation
+  const dirs = [];
+  for(let i=0;i<segs.length;i++){
+    const dx = segs[i].p1[0]-segs[i].p0[0], dy = segs[i].p1[1]-segs[i].p0[1];
+    const L = Math.hypot(dx, dy) || 1;
+    dirs.push([dx/L, dy/L]);
+  }
+  const famOf = deg => ((Math.round((deg - 30) / 60) % 3) + 3) % 3;
+  let fam = dirs.map(v => famOf(Math.atan2(v[1], v[0]) * 180 / Math.PI + deltaDeg));
+  let totalW = 0;
+  for(let i=0;i<segs.length;i++) if(segs[i].len >= minFit) totalW += segs[i].len;
+  const lam = Math.max(0.05, 0.001 * totalW);
+  let m = m0.slice();
+  for(let it=0; it<6; it++){
+    const A = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+    const b = [lam*m0[0], lam*m0[1], lam*m0[2], lam*m0[3]];
+    for(let i=0;i<4;i++) A[i][i] += lam;
+    for(let i=0;i<segs.length;i++){
+      const w = segs[i].len; if(w < minFit) continue;
+      const vx = dirs[i][0], vy = dirs[i][1];
+      const t = (30 + 60*fam[i]) * Math.PI / 180;
+      const ux = Math.cos(t), uy = Math.sin(t);
+      const r = [-uy*vx, -uy*vy, ux*vx, ux*vy];
+      for(let a=0;a<4;a++) for(let bb=0;bb<4;bb++) A[a][bb] += w * r[a] * r[bb];
+    }
+    const sol = solve4x4(A, b);
+    if(!sol) break;
+    m = sol;
+    let changed = false;
+    const nf = dirs.map(v => famOf(Math.atan2(m[2]*v[0]+m[3]*v[1], m[0]*v[0]+m[1]*v[1]) * 180 / Math.PI));
+    for(let i=0;i<nf.length;i++) if(nf[i] !== fam[i]){ changed = true; break; }
+    if(!changed) break;
+    fam = nf;
+  }
+  let det = m[0]*m[3] - m[1]*m[2];
+  // guard against degenerate / excessive distortion -> fall back to pure rotation
+  if(!isFinite(det) || Math.abs(det) < 1e-6){ m = m0.slice(); det = c0*c0 + s0*s0; }
+  const F2 = m[0]*m[0] + m[1]*m[1] + m[2]*m[2] + m[3]*m[3];
+  const disc = Math.sqrt(Math.max(0, F2*F2 - 4*det*det));
+  const smax = Math.sqrt(Math.max(0, (F2 + disc) / 2));
+  const smin = Math.sqrt(Math.max(1e-9, (F2 - disc) / 2));
+  if(smax / smin > 2.8){ m = m0.slice(); det = 1; }
+  const sc = 1 / Math.sqrt(Math.abs(det) || 1);
+  const a = m[0]*sc, b = m[1]*sc, c = m[2]*sc, d = m[3]*sc;
+  // canonical translation so the transformed photo fits in [0,W2]x[0,H2]
+  let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+  const corners = [[0,0],[W,0],[W,H],[0,H]];
+  for(let i=0;i<4;i++){
+    const x = corners[i][0], y = corners[i][1];
+    const qx = a*x + b*y, qy = c*x + d*y;
+    if(qx < minx) minx = qx; if(qx > maxx) maxx = qx;
+    if(qy < miny) miny = qy; if(qy > maxy) maxy = qy;
+  }
+  const T = {a, b, c, d, tx:-minx, ty:-miny};
+  const W2 = Math.max(1, Math.ceil(maxx - minx));
+  const H2 = Math.max(1, Math.ceil(maxy - miny));
+  return {T, W2, H2, phase, deltaDeg};
+}
+
+function applyAffine(T, p){
+  return [T.a*p[0] + T.b*p[1] + T.tx, T.c*p[0] + T.d*p[1] + T.ty];
+}
+
+function rectifyIsometric(segs, W, H, opt){
+  const fit = fitIsoTransform(segs, W, H, opt);
+  const T = fit.T;
+  const tolDeg = 7.5;
+  let rect = [];
+  for(let i=0;i<segs.length;i++){
+    const s = segs[i];
+    const p0 = applyAffine(T, s.p0), p1 = applyAffine(T, s.p1);
+    const dx = p1[0]-p0[0], dy = p1[1]-p0[1];
+    const L = Math.hypot(dx, dy);
+    if(L < 1) continue;
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI;
+    const target = 30 + 60 * Math.round((ang - 30) / 60);
+    const dev = ((ang - target + 90) % 180 + 180) % 180 - 90;
+    if(Math.abs(dev) > tolDeg) continue;      // not on any isometric axis -> ignore
+    const th = target * Math.PI / 180;
+    let ux = Math.cos(th), uy = Math.sin(th);
+    if(ux*dx + uy*dy < 0){ ux = -ux; uy = -uy; }
+    const mx = (p0[0]+p1[0])/2, my = (p0[1]+p1[1])/2;
+    rect.push({p0:[mx - ux*L/2, my - uy*L/2], p1:[mx + ux*L/2, my + uy*L/2], len:L});
+  }
+  // reconnect corners / T-junctions (small shifts from exact-angle snapping)
+  rect = snapSegments(rect, fit.W2, fit.H2, 12, 7);
+  // final pass: make every segment mathematically exact on 30/90/150
+  for(let i=0;i<rect.length;i++){
+    const s = rect[i];
+    const dx = s.p1[0]-s.p0[0], dy = s.p1[1]-s.p0[1];
+    const L = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI;
+    const target = 30 + 60 * Math.round((ang - 30) / 60);
+    const th = target * Math.PI / 180;
+    let ux = Math.cos(th), uy = Math.sin(th);
+    if(ux*dx + uy*dy < 0){ ux = -ux; uy = -uy; }
+    const mx = (s.p0[0]+s.p1[0])/2, my = (s.p0[1]+s.p1[1])/2;
+    s.p0 = [mx - ux*L/2, my - uy*L/2];
+    s.p1 = [mx + ux*L/2, my + uy*L/2];
+    s.len = L;
+  }
+  return {
+    segs: rect.filter(s => s.len > 1).map(s => ({p0:s.p0, p1:s.p1, len:s.len})),
+    W: fit.W2, H: fit.H2, transform: T,
+    phase: fit.phase, deltaDeg: fit.deltaDeg
+  };
+}
+
+/* draw the photo through the same affine transform so overlay stays aligned */
+function buildTransformedImage(srcCanvas, T, W2, H2){
+  const c = document.createElement('canvas'); c.width = W2; c.height = H2;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f2efe8'; ctx.fillRect(0, 0, W2, H2);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  // canvas: x' = m11*x + m21*y + dx ; y' = m12*x + m22*y + dy
+  ctx.setTransform(T.a, T.c, T.b, T.d, T.tx, T.ty);
+  ctx.drawImage(srcCanvas, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  return c;
 }
 
 function sumBits(a){ let c=0; for(let i=0;i<a.length;i++) c += a[i] ? 1 : 0; return c; }
@@ -1012,28 +1226,31 @@ function buildDXF(segs, W, H){
 function draw(){
   const cv = $('canvas');
   if(!S.src) return;
-  cv.width = S.W; cv.height = S.H;
+  const OW = S.outW || S.W, OH = S.outH || S.H;
+  const base = (S.view === 'photo') ? S.src : (S.outCanvas || S.src);
+  const BW = (S.view === 'photo') ? S.W : OW, BH = (S.view === 'photo') ? S.H : OH;
+  cv.width = BW; cv.height = BH;
   const ctx = cv.getContext('2d');
   const mode = S.view;
   if(mode === 'lines'){
-    ctx.fillStyle = '#0e1726'; ctx.fillRect(0,0,S.W,S.H);
+    ctx.fillStyle = '#0e1726'; ctx.fillRect(0,0,BW,BH);
     // faint CAD grid
     const step = 50;
     ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(255,255,255,0.055)';
     ctx.beginPath();
-    for(let x=step; x<S.W; x+=step){ ctx.moveTo(x+.5, 0); ctx.lineTo(x+.5, S.H); }
-    for(let y=step; y<S.H; y+=step){ ctx.moveTo(0, y+.5); ctx.lineTo(S.W, y+.5); }
+    for(let x=step; x<BW; x+=step){ ctx.moveTo(x+.5, 0); ctx.lineTo(x+.5, BH); }
+    for(let y=step; y<BH; y+=step){ ctx.moveTo(0, y+.5); ctx.lineTo(BW, y+.5); }
     ctx.stroke();
   } else {
-    ctx.drawImage(S.src, 0, 0);
+    ctx.drawImage(base, 0, 0);
     if(mode === 'overlay'){
       ctx.fillStyle = 'rgba(255,253,248,0.30)';
-      ctx.fillRect(0,0,S.W,S.H);
+      ctx.fillRect(0,0,BW,BH);
     }
   }
   if(mode === 'photo') return;
-  const sc = Math.max(S.W, S.H) / 1600;
+  const sc = Math.max(OW, OH) / 1600;
   const lw = 2.6 * Math.max(0.85, sc);
   for(let i=0;i<S.segs.length;i++){
     const s = S.segs[i];
@@ -1064,7 +1281,8 @@ function currentOpts(){
   return {
     sens: Number($('rngSens').value) / 100,
     thick: Number($('rngThick').value),
-    minLen: Number($('rngMinLen').value)
+    minLen: Number($('rngMinLen').value),
+    iso: $('chkIso').checked
   };
 }
 
@@ -1090,16 +1308,19 @@ async function reprocess(){
   await new Promise(r => requestAnimationFrame(() => setTimeout(r, 20)));
   if(job !== S.job) return;
   const t0 = performance.now();
-  let segs = [];
+  let res = {segs:[], W:S.W, H:S.H, transform:null, phase:null, deltaDeg:null};
   try {
-    segs = detectLines(S.ratio, S.W, S.H, currentOpts());
+    res = detectLines(S.ratio, S.W, S.H, currentOpts());
   } catch(err){
     console.error(err);
     toast('分析時發生錯誤，請換一張照片試試');
   }
   const ms = Math.round(performance.now() - t0);
   if(job !== S.job) return;
-  S.segs = segs;
+  S.segs = res.segs;
+  S.outW = res.W; S.outH = res.H;
+  S.isoInfo = res.transform ? {phase:res.phase, deltaDeg:res.deltaDeg, T:res.transform} : null;
+  S.outCanvas = res.transform ? buildTransformedImage(S.src, res.transform, res.W, res.H) : S.src;
   S.lastMs = ms;
   setBusy(false);
   draw();
@@ -1109,7 +1330,7 @@ async function reprocess(){
 function updateStats(){
   $('statCount').textContent = S.segs.length;
   $('statTime').textContent = S.lastMs + ' ms';
-  $('statDim').textContent = S.W + ' × ' + S.H + ' px';
+  $('statDim').textContent = (S.outW || S.W) + ' × ' + (S.outH || S.H) + ' px';
   $('exportBtn').disabled = S.segs.length === 0 || S.busy;
   $('noLines').classList.toggle('show', S.hasImage && S.segs.length === 0 && !S.busy);
 }
@@ -1147,6 +1368,7 @@ async function handleFile(file){
   S.fileName = file.name || 'photo';
   S.baseName = (S.fileName.replace(/\.[^.]+$/, '') || 'sketch');
   S.segs = [];
+  S.outW = S.W; S.outH = S.H; S.outCanvas = S.src; S.isoInfo = null;
   S.view = 'overlay';
   $('fileMeta').innerHTML = '<b>' + escapeHtml(S.fileName) + '</b>　→　' + S.W + '×' + S.H + ' 處理尺寸';
   $('dropzone').hidden = true;
@@ -1160,7 +1382,7 @@ function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;',
 
 function exportDXF(){
   if(!S.segs.length) return;
-  const dxf = buildDXF(S.segs, S.W, S.H);
+  const dxf = buildDXF(S.segs, S.outW || S.W, S.outH || S.H);
   const blob = new Blob([dxf], {type:'application/dxf;charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1247,13 +1469,22 @@ function init(){
   thick.addEventListener('input', onThick);
   minLen.addEventListener('input', onMinLen);
   [sens, thick, minLen].forEach(updateRangeFill);
+
+  // isometric angle correction toggle
+  $('chkIso').addEventListener('change', () => { if(S.hasImage) scheduleReprocess(); });
 }
 
 /* debug hook for automated checks (harmless in production) */
 window.__sketchDebug = {
-  state: () => ({ segs: S.segs.map(s => ({p0:s.p0, p1:s.p1, len:s.len})), W:S.W, H:S.H, ms:S.lastMs, busy:S.busy, view:S.view, hasImage:S.hasImage, stages: window.__sketchDebug.lastStages }),
-  dxf: () => buildDXF(S.segs, S.W, S.H),
-  handles: () => ({ sens:$('rngSens'), thick:$('rngThick'), minLen:$('rngMinLen') })
+  state: () => ({
+    segs: S.segs.map(s => ({p0:s.p0, p1:s.p1, len:s.len})),
+    W: S.outW || S.W, H: S.outH || S.H, srcW: S.W, srcH: S.H,
+    ms:S.lastMs, busy:S.busy, view:S.view, hasImage:S.hasImage,
+    iso: $('chkIso').checked, isoInfo: S.isoInfo,
+    stages: window.__sketchDebug.lastStages
+  }),
+  dxf: () => buildDXF(S.segs, S.outW || S.W, S.outH || S.H),
+  handles: () => ({ sens:$('rngSens'), thick:$('rngThick'), minLen:$('rngMinLen'), iso:$('chkIso') })
 };
 
 document.addEventListener('DOMContentLoaded', init);
