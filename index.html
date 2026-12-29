@@ -312,11 +312,12 @@
             <button type="button" class="tool-btn small" id="redoBtn" title="重做 (Ctrl+Y)">↷ 重做</button>
             <button type="button" class="tool-btn small" id="resetEditBtn" title="回到原始辨識結果">重設</button>
             <button type="button" class="tool-btn small" id="extendBtn" title="延伸選取線段（快捷鍵 E）：沿原角度自動延伸到碰到的相交線">延伸 ⤢</button>
+            <button type="button" class="tool-btn small" id="chamferBtn" data-tool="chamfer" title="倒角相接（快捷鍵 C）：點第一條線再點第二條線，兩條沒接起來的線會自動延伸／修剪到交點相接">倒角 ◿</button>
             <span class="tool-sep"></span>
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；選取線段後按<b>線色</b>可改色；<kbd>L</kbd> 畫線、<kbd>E</kbd> 延伸選取線段、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除、<kbd>Ctrl+Z</kbd> 復原。</p>
+          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線、<kbd>E</kbd> 延伸選取線段、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
         </div>
       </div>
     </section>
@@ -454,7 +455,7 @@ const S = {
   isoInfo:null,
   symbols:{lines:[], ellipses:[]},
   edit:null,
-  sel:null, tool:null, previewLine:null, snapMark:null, drawColor:1, placeMode:'center'
+  sel:null, tool:null, previewLine:null, snapMark:null, drawColor:1, placeMode:'center', chamferFirst:null
 };
 
 /* ============================================================
@@ -1608,7 +1609,7 @@ function cloneEditObject(){
   if(!S.edit) return null;
   return {
     lines: S.edit.lines.map(L => ({ p0:[L.p0[0], L.p0[1]], p1:[L.p1[0], L.p1[1]], color: L.color || 1 })),
-    syms: S.edit.syms.map(sy => ({ fam:sy.fam, host:sy.host, t:sy.t, end:sy.end, flip: !!sy.flip }))
+    syms: S.edit.syms.map(sy => ({ fam:sy.fam, host:sy.host, t:sy.t, end:sy.end, flip: !!sy.flip, color: sy.color || 1 }))
   };
 }
 function pushUndo(){
@@ -1618,11 +1619,20 @@ function pushUndo(){
   redoStack.length = 0;
   updateUndoButtons();
 }
+function syncDrawColorFromEdit(){
+  if(!S.edit) return;
+  const cols = new Set();
+  for(const L of S.edit.lines) cols.add(L.color || 1);
+  for(const sy of S.edit.syms) cols.add(sy.color || 1);
+  if(cols.size === 1) S.drawColor = [...cols][0];
+  if(typeof updateColorButtons === 'function') updateColorButtons();
+}
 function undoEdit(){
   if(!undoStack.length){ toast('沒有可復原的步驟'); return; }
   redoStack.push(cloneEditObject());
   S.edit = undoStack.pop();
-  S.sel = null; S.previewLine = null;
+  S.sel = null; S.previewLine = null; S.chamferFirst = null;
+  syncDrawColorFromEdit();
   updateStats(); draw(); updateUndoButtons();
   toast('已復原');
 }
@@ -1630,7 +1640,8 @@ function redoEdit(){
   if(!redoStack.length){ toast('沒有可重做的步驟'); return; }
   undoStack.push(cloneEditObject());
   S.edit = redoStack.pop();
-  S.sel = null; S.previewLine = null;
+  S.sel = null; S.previewLine = null; S.chamferFirst = null;
+  syncDrawColorFromEdit();
   updateStats(); draw(); updateUndoButtons();
   toast('已重做');
 }
@@ -2031,11 +2042,12 @@ function computeEditGeometry(){
   const tplSc = PX_PER_MM;
   for(const sy of syms){
     const L = lines[sy.host]; if(!L) continue;
+    const syCol = sy.color || 1;
     if(isGaugeType(sy.fam)){
       const g = gaugePrimitives(sy); if(!g) continue;
-      for(const ln of g.lines) symLines.push({p0:ln[0], p1:ln[1]});
-      symElls.push({center:g.center, major:g.major, ratio:g.ratio});
-      for(const tx of g.texts) outTexts.push({text:tx.text, x:tx.x, y:tx.y, angle:tx.angle, heightMm:70});
+      for(const ln of g.lines) symLines.push({p0:ln[0], p1:ln[1], color: syCol});
+      symElls.push({center:g.center, major:g.major, ratio:g.ratio, color: syCol});
+      for(const tx of g.texts) outTexts.push({text:tx.text, x:tx.x, y:tx.y, angle:tx.angle, heightMm:70, color: syCol});
       continue;
     }
     const f = lineFrame(L);
@@ -2045,13 +2057,13 @@ function computeEditGeometry(){
     const prim = symbolPrimitives(sy, cx, cy, hostAngle, !!sy.flip);
     if(!prim) continue;
     for(const ln of prim.lines){
-      symLines.push({p0:[cx + ln[0][0]*tplSc, cy + ln[0][1]*tplSc], p1:[cx + ln[1][0]*tplSc, cy + ln[1][1]*tplSc]});
+      symLines.push({p0:[cx + ln[0][0]*tplSc, cy + ln[0][1]*tplSc], p1:[cx + ln[1][0]*tplSc, cy + ln[1][1]*tplSc], color: syCol});
     }
     for(const el of prim.ellipses){
-      symElls.push({center:[cx, cy], major:[el.mx*tplSc, el.my*tplSc], ratio:el.ratio});
+      symElls.push({center:[cx, cy], major:[el.mx*tplSc, el.my*tplSc], ratio:el.ratio, color: syCol});
     }
     for(const tx of (prim.texts || [])){
-      outTexts.push({ text: tx.text, x: cx + tx.x*tplSc, y: cy + tx.y*tplSc, angle: tx.angle, heightMm: 70 });
+      outTexts.push({ text: tx.text, x: cx + tx.x*tplSc, y: cy + tx.y*tplSc, angle: tx.angle, heightMm: 70, color: syCol });
     }
   }
   return { segments: outSegs, symLines, symEllipses: symElls, texts: outTexts };
@@ -2084,13 +2096,14 @@ function buildDXF(segs, W, H, symbols, texts){
   add(0,'ENDSEC');
 
   add(0,'SECTION'); add(2,'ENTITIES');
-  const line = (p0, p1, layer) => {
-    add(0,'LINE'); add(8,layer);
+  const aciOf = c => (c === 2 ? LINE_COLORS[2].aci : LINE_COLORS[1].aci);
+  const line = (p0, p1, layer, aci) => {
+    add(0,'LINE'); add(8,layer); if(aci) add(62, aci);
     add(10, num(X(p0[0]))); add(20, num(Y(p0[1]))); add(30,'0.000');
     add(11, num(X(p1[0]))); add(21, num(Y(p1[1]))); add(31,'0.000');
   };
-  for(let i=0;i<segs.length;i++) line(segs[i].p0, segs[i].p1, (segs[i].color === 2 ? LINE_COLORS[2].layer : LINE_COLORS[1].layer));
-  for(let i=0;i<(sym.lines||[]).length;i++) line(sym.lines[i].p0, sym.lines[i].p1, 'SKETCH_SYMBOLS');
+  for(let i=0;i<segs.length;i++) line(segs[i].p0, segs[i].p1, (segs[i].color === 2 ? LINE_COLORS[2].layer : LINE_COLORS[1].layer), aciOf(segs[i].color));
+  for(let i=0;i<(sym.lines||[]).length;i++) line(sym.lines[i].p0, sym.lines[i].p1, 'SKETCH_SYMBOLS', aciOf(sym.lines[i].color));
   for(let i=0;i<(sym.ellipses||[]).length;i++){
     const e = sym.ellipses[i];
     const mx = e.major[0], my = e.major[1], r = e.ratio;
@@ -2100,14 +2113,14 @@ function buildDXF(segs, W, H, symbols, texts){
     for(let k=0;k<=NSEG;k++){
       const t = k/NSEG * Math.PI * 2;
       const pt = [e.center[0] + mx*Math.cos(t) + nx*Math.sin(t), e.center[1] + my*Math.cos(t) + ny*Math.sin(t)];
-      if(prev) line(prev, pt, 'SKETCH_SYMBOLS');
+      if(prev) line(prev, pt, 'SKETCH_SYMBOLS', aciOf(e.color));
       prev = pt;
     }
   }
   // gauge labels (kg / ℃) are part of the symbol: valid R12 TEXT on the symbol layer
   for(let i=0;i<(texts || []).length;i++){
     const t = texts[i];
-    add(0,'TEXT'); add(8,'SKETCH_SYMBOLS');
+    add(0,'TEXT'); add(8,'SKETCH_SYMBOLS'); add(62, aciOf(t.color));
     add(10, num(X(t.x))); add(20, num(Y(t.y))); add(30,'0.000');
     add(40, num(t.heightMm || 70)); add(1, t.text);
     let rot = -t.angle; while(rot < 0) rot += 360; while(rot >= 360) rot -= 360;
@@ -2166,14 +2179,16 @@ function draw(){
       ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
     }
   }
-  const symCol = mode === 'lines' ? '#f2b45a' : '#d98a2b';
-  ctx.strokeStyle = symCol; ctx.lineWidth = lw;
+  const symColOf = (c) => c === 2 ? (mode === 'lines' ? LINE_COLORS[2].darkCss : LINE_COLORS[2].css) : (mode === 'lines' ? '#f2b45a' : '#d98a2b');
+  ctx.lineWidth = lw;
   for(const l of geo.symLines){
+    ctx.strokeStyle = symColOf(l.color);
     ctx.beginPath(); ctx.moveTo(l.p0[0], l.p0[1]); ctx.lineTo(l.p1[0], l.p1[1]); ctx.stroke();
   }
   for(const e of geo.symEllipses){
     const mx = e.major[0], my = e.major[1], r = e.ratio;
     const nx = -my * r, ny = mx * r;
+    ctx.strokeStyle = symColOf(e.color);
     ctx.beginPath();
     for(let k=0;k<=48;k++){
       const t = k/48 * Math.PI*2;
@@ -2184,7 +2199,7 @@ function draw(){
     ctx.stroke();
   }
   if(geo.texts && geo.texts.length){
-    ctx.fillStyle = mode === 'lines' ? '#ffd08a' : '#c56a18';
+    ctx.fillStyle = mode === 'lines' ? '#ffd08a' : LINE_COLORS[1].css;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for(const t of geo.texts){
       ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(t.angle * Math.PI / 180);
@@ -2197,7 +2212,7 @@ function draw(){
     // endpoint handles for every editable base line
     for(let i=0;i<S.edit.lines.length;i++){
       const L = S.edit.lines[i];
-      const selected = S.sel && S.sel.type === 'line' && S.sel.index === i;
+      const selected = (S.sel && S.sel.type === 'line' && S.sel.index === i) || (S.tool === 'chamfer' && S.chamferFirst === i);
       if(selected){
         ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = lw + 10;
         ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]); ctx.stroke();
@@ -2225,7 +2240,7 @@ function draw(){
     }
     // CAD-like line preview
     if(S.previewLine){
-      const pc = LINE_COLORS[1].css;
+      const pc = (S.drawColor === 2 ? LINE_COLORS[2].css : LINE_COLORS[1].css);
       ctx.setLineDash([10,6]);
       ctx.strokeStyle = pc; ctx.lineWidth = lw + 2;
       ctx.beginPath(); ctx.moveTo(S.previewLine[0][0], S.previewLine[0][1]); ctx.lineTo(S.previewLine[1][0], S.previewLine[1][1]); ctx.stroke();
@@ -2294,7 +2309,7 @@ async function reprocess(){
     syms: (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }))
   };
   S.initSyms = (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }));
-  S.sel = null; S.tool = null; S.previewLine = null; S.drawStart = null; S.snapMark = null; S.drawColor = 1; S.placeMode = 'center';
+  S.sel = null; S.tool = null; S.previewLine = null; S.drawStart = null; S.snapMark = null; S.drawColor = 1; S.placeMode = 'center'; S.chamferFirst = null;
   if(typeof updatePlaceButtons === 'function') updatePlaceButtons();
   undoStack = []; redoStack = [];
   if(typeof updatePaletteSelection === 'function') updatePaletteSelection();
@@ -2593,21 +2608,70 @@ function init(){
     setTimeout(() => { if(S.snapMark && S.snapMark.p === best.p){ S.snapMark = null; draw(); } }, 900);
   }
   $('extendBtn').addEventListener('click', extendSelectedLine);
+  function toggleChamferTool(){
+    if(S.tool === 'chamfer'){ S.tool = null; S.chamferFirst = null; S.sel = null; }
+    else { S.tool = 'chamfer'; S.sel = null; S.chamferFirst = null; S.drawStart = null; S.previewLine = null; }
+    updatePaletteSelection(); updateColorButtons(); draw();
+    if(S.tool === 'chamfer') toast('倒角相接：點第一條線，再點第二條線（自動延伸到交點相接；Esc 結束）');
+  }
+  function chamferClick(x, y){
+    if(!S.edit) return;
+    let li = hitLineAt(x, y, 14);
+    if(li < 0){ const near = findNearestLine(x, y, 14); if(near) li = near.i; }
+    if(li < 0){ toast('請點選線段'); return; }
+    if(S.chamferFirst === null || S.chamferFirst === undefined){
+      S.chamferFirst = li;
+      draw();
+      toast('倒角：已選第一條線，請點第二條線');
+      return;
+    }
+    const i = S.chamferFirst, j = li;
+    if(i === j){ toast('請點另一條線'); return; }
+    const A = S.edit.lines[i], B = S.edit.lines[j];
+    if(!A || !B){ S.chamferFirst = null; draw(); return; }
+    const fa = lineFrame(A), fb = lineFrame(B);
+    const det = fa.ux*fb.uy - fa.uy*fb.ux;
+    if(Math.abs(det) < 0.02){ toast('兩條線平行，無法倒角相接'); S.chamferFirst = null; draw(); return; }
+    const wx = B.p0[0]-A.p0[0], wy = B.p0[1]-A.p0[1];
+    const t = (wx*fb.uy - wy*fb.ux) / det;
+    const P = [A.p0[0] + fa.ux*t, A.p0[1] + fa.uy*t];
+    // decide for each line which endpoint should move to the intersection (skip if it already passes through P)
+    const changes = [];
+    for(const [L, f] of [[A, fa], [B, fb]]){
+      const d0 = Math.hypot(L.p0[0]-P[0], L.p0[1]-P[1]);
+      const d1 = Math.hypot(L.p1[0]-P[0], L.p1[1]-P[1]);
+      const tp = (P[0]-L.p0[0])*f.ux + (P[1]-L.p0[1])*f.uy;
+      if(tp > 0.5 && tp < f.len - 0.5) continue;  // P already on the line
+      const nearD = Math.min(d0, d1);
+      if(nearD > 600){ toast('兩線交點太遠，無法倒角相接（請確認線段方向）'); S.chamferFirst = null; draw(); return; }
+      if(nearD < 0.5) continue;                    // already touches P
+      changes.push({ L, end: d0 <= d1 ? 'p0' : 'p1' });
+    }
+    S.chamferFirst = null;
+    if(!changes.length){ toast('兩條線已經相接，不需要倒角'); draw(); return; }
+    pushUndo();
+    for(const ch of changes) ch.L[ch.end] = [P[0], P[1]];
+    S.sel = null;
+    S.snapMark = { p: P, type: 'line' };
+    updateStats(); draw();
+    toast('已倒角相接（兩線已接到交點；可繼續點下一個轉角，Esc 結束）');
+  }
+  $('chamferBtn').addEventListener('click', toggleChamferTool);
 
   window.updateColorButtons = function(){
-    const selCol = (S.sel && S.sel.type === 'line' && S.edit && S.edit.lines[S.sel.index]) ? (S.edit.lines[S.sel.index].color || 1) : null;
-    document.querySelectorAll('#editorBar .color-btn').forEach(btn => btn.classList.toggle('selected', selCol !== null && Number(btn.dataset.color) === selCol));
+    const c = S.drawColor || 1;
+    document.querySelectorAll('#editorBar .color-btn').forEach(btn => btn.classList.toggle('selected', Number(btn.dataset.color) === c));
   };
   document.querySelectorAll('#editorBar .color-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const col = Number(btn.dataset.color);
       const name = col === 2 ? '藍色' : '咖啡色';
-      if(S.sel && S.sel.type === 'line' && S.edit && S.edit.lines[S.sel.index]){
+      S.drawColor = col;
+      if(S.edit){
         pushUndo();
-        S.edit.lines[S.sel.index].color = col;
-        toast('已把選取線段改成' + name);
-      } else {
-        toast('請先選取要改色的線段（可畫完再選線段按顏色）');
+        for(const L of S.edit.lines) L.color = col;
+        for(const sy of S.edit.syms) sy.color = col;
+        toast('已把畫面全部圖素（線段＋閥門）改成' + name + '；之後畫的新線也是' + name);
       }
       updateColorButtons();
       updateStats();
@@ -2621,6 +2685,7 @@ function init(){
     if(e.button !== 0) return;
     const [x, y] = toCanvas(e);
 
+    if(S.tool === 'chamfer'){ chamferClick(x, y); return; }
     // 1) armed symbol tool: click on a line to place
     if(S.tool && S.tool !== 'draw'){
       placeSymbolSmart(S.tool, x, y);
@@ -2644,7 +2709,7 @@ function init(){
       const len = Math.hypot(end[0]-S.drawStart[0], end[1]-S.drawStart[1]);
       if(len >= 8){
         pushUndo();
-        S.edit.lines.push({ p0:[S.drawStart[0], S.drawStart[1]], p1:[end[0], end[1]], color: 1 });
+        S.edit.lines.push({ p0:[S.drawStart[0], S.drawStart[1]], p1:[end[0], end[1]], color: S.drawColor || 1 });
         S.sel = { type:'line', index: S.edit.lines.length - 1 };
         S.drawStart = end; S.previewLine = [end, end];
         updateStats(); draw(); toast('已新增線段（可繼續點下一段；Esc 或右鍵結束）');
@@ -2803,6 +2868,9 @@ function init(){
     if(key.toLowerCase() === 'e' && !e.ctrlKey && !e.metaKey && !e.altKey){
       e.preventDefault(); extendSelectedLine(); return;
     }
+    if(key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey){
+      e.preventDefault(); toggleChamferTool(); return;
+    }
     if(key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && S.sel && S.sel.type === 'sym' && S.edit.syms[S.sel.index]){
       e.preventDefault();
       pushUndo();
@@ -2812,7 +2880,7 @@ function init(){
       return;
     }
     if(key === 'Escape'){
-      S.tool = null; S.drawStart = null; S.previewLine = null; S.sel = null; S.snapMark = null;
+      S.tool = null; S.drawStart = null; S.previewLine = null; S.sel = null; S.snapMark = null; S.chamferFirst = null;
       updatePaletteSelection(); draw(); return;
     }
     if(key === 'Enter' && S.tool === 'draw'){
@@ -2842,7 +2910,7 @@ function init(){
     if(!S.hasImage) return;
     pushUndo();
     S.edit = { lines: S.segs.map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]], color:1})), syms: (S.initSyms || []).map(d => ({fam:d.fam, host:d.host, t:d.t})) };
-    S.sel = null; S.tool = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; updatePaletteSelection(); updateColorButtons();
+    S.sel = null; S.tool = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; S.chamferFirst = null; S.drawColor = 1; updatePaletteSelection(); updateColorButtons();
     updateStats(); draw(); toast('已重設編輯（可按復原回到重設前）');
   });
 }
