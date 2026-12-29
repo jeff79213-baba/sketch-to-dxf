@@ -1562,7 +1562,7 @@ function cloneEditObject(){
   if(!S.edit) return null;
   return {
     lines: S.edit.lines.map(L => ({ p0:[L.p0[0], L.p0[1]], p1:[L.p1[0], L.p1[1]], color: L.color || 1 })),
-    syms: S.edit.syms.map(sy => ({ fam:sy.fam, host:sy.host, t:sy.t, flip: !!sy.flip }))
+    syms: S.edit.syms.map(sy => ({ fam:sy.fam, host:sy.host, t:sy.t, end:sy.end, flip: !!sy.flip }))
   };
 }
 function pushUndo(){
@@ -1615,10 +1615,51 @@ function findNearestLine(x, y, maxDist){
   }
   return best;
 }
+function isGaugeType(t){ return t === 'gaugeKg' || t === 'gaugeC'; }
+function findNearestEndpoint(x, y, maxDist){
+  if(!S.edit || !S.edit.lines) return null;
+  let best = null, bd = maxDist || 99999;
+  for(let i=0;i<S.edit.lines.length;i++){
+    const L = S.edit.lines[i];
+    for(const k of ['p0','p1']){
+      const p = L[k]; const d = Math.hypot(p[0]-x, p[1]-y);
+      if(d < bd){ bd = d; best = { i, end:k, p:[p[0], p[1]], dist:d }; }
+    }
+  }
+  return best;
+}
+function gaugePrimitives(sy){
+  const L = (S.edit && S.edit.lines) ? S.edit.lines[sy.host] : null;
+  if(!L) return null;
+  const endKey = sy.end === 'p0' ? 'p0' : 'p1';
+  const anchorP = L[endKey];
+  const other = L[endKey === 'p0' ? 'p1' : 'p0'];
+  let dx = anchorP[0] - other[0], dy = anchorP[1] - other[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx/len, uy = dy/len;
+  // local gauge template: stem tip = anchor (0,0), stem goes to circle bottom (0,-65.2),
+  // circle centre (0,-151.4), ellipse major (0,86.2) ratio .8728, text at (-30,-104.4) rot -30°
+  const rot = Math.atan2(uy, ux) + Math.PI/2;
+  const ca = Math.cos(rot), sa = Math.sin(rot);
+  const rotV = (x, y) => [x*ca - y*sa, x*sa + y*ca];
+  const tf = (x, y) => { const v = rotV(x, y); return [anchorP[0] + v[0]*PX_PER_MM, anchorP[1] + v[1]*PX_PER_MM]; };
+  const lines = [[tf(0,0), tf(0,-65.2)]];
+  const center = tf(0,-151.4);
+  const mv = rotV(0, 86.2);
+  const major = [mv[0]*PX_PER_MM, mv[1]*PX_PER_MM];
+  const txt = (sy.fam === 'gaugeKg') ? { text:'kg', x:-30, y:-104.4 } : { text:'℃', x:-31, y:-104.4 };
+  const tpos = tf(txt.x, txt.y);
+  const tangle = -30 + rot * 180 / Math.PI;
+  return { lines, center, major, ratio:0.8728, texts:[{text:txt.text, x:tpos[0], y:tpos[1], angle:tangle}], anchor:anchorP };
+}
 function symCenter(sy){
   const L = S.edit && S.edit.lines ? S.edit.lines[sy.host] : null;
   if(!L) return null;
   const f = lineFrame(L);
+  if(isGaugeType(sy.fam)){
+    const g = gaugePrimitives(sy);
+    return g ? { x:g.center[0], y:g.center[1], f, L } : null;
+  }
   return {x: L.p0[0] + f.ux*sy.t, y: L.p0[1] + f.uy*sy.t, f, L};
 }
 function applyParallelSpacing(hostIdx){
@@ -1665,6 +1706,16 @@ function handleEditorDrop(payload, x, y){
   if(!S.edit) return false;
   const fam = payload.startsWith('sym:') ? payload.slice(4) : payload;
   if(!isSymbolType(fam)) return false;
+  if(isGaugeType(fam)){
+    const ep = findNearestEndpoint(x, y, 90);
+    if(!ep){ toast('請把表頭放到線段端點附近'); return false; }
+    pushUndo();
+    S.edit.syms.push({ fam: String(fam), host: ep.i, end: ep.end });
+    S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+    toast('表頭已對到線段端點（管線不會凸出）');
+    updateStats(); draw();
+    return true;
+  }
   const near = findNearestLine(x, y, 60);
   if(!near){ toast('請把圖案拖到線段附近'); return false; }
   pushUndo();
@@ -1808,6 +1859,54 @@ function findSnapPoint(x, y, excludeLineIdx){
   }
   return best;
 }
+function isoDirToward(origin, x, y){
+  // choose nearest isometric direction (6 oriented axes) toward pointer; returns unit vector + length
+  const dx = x - origin[0], dy = y - origin[1];
+  const len = Math.hypot(dx, dy) || 1e-6;
+  let ang = Math.atan2(dy, dx) * 180 / Math.PI; ang = ((ang % 360) + 360) % 360;
+  let bestA = 30, bestD = 1e9;
+  for(const base of [30, 90, 150, 210, 270, 330]){
+    let d = Math.abs(ang - base); if(d > 180) d = 360 - d;
+    if(d < bestD){ bestD = d; bestA = base; }
+  }
+  const r = bestA * Math.PI / 180;
+  return { ux: Math.cos(r), uy: Math.sin(r), len };
+}
+function raySnap(origin, ux, uy, x, y, excludeIdx){
+  // snap a ray (origin + t*dir) to an intersection with another line (T-junction)
+  // or to another endpoint that already lies on the ray (connected corner), preserving the ray angle.
+  if(!S.edit) return null;
+  const lines = S.edit.lines;
+  let best = null, bd = SNAP_R;
+  const nx = -uy, ny = ux;
+  for(let i=0;i<lines.length;i++){
+    if(i === excludeIdx) continue;
+    const L = lines[i]; const f = lineFrame(L);
+    // endpoints already lying on the ray (within 1.5 px) -> exact corner on ray
+    for(const k of ['p0','p1']){
+      const p = L[k];
+      const relx = p[0]-origin[0], rely = p[1]-origin[1];
+      const perp = Math.abs(relx*nx + rely*ny);
+      const t = relx*ux + rely*uy;
+      if(perp <= 1.5 && t > 4){
+        const d = Math.hypot(p[0]-x, p[1]-y);
+        if(d < bd){ bd = d; best = { p:[origin[0]+ux*t, origin[1]+uy*t], type:'end' }; }
+      }
+    }
+    // ray intersection with this segment
+    const det = ux*f.uy - uy*f.ux;
+    if(Math.abs(det) < 1e-6) continue;
+    const wx = L.p0[0]-origin[0], wy = L.p0[1]-origin[1];
+    const t = (wx*f.uy - wy*f.ux) / det;
+    const s2 = (wx*uy - wy*ux) / det;
+    if(t > 4 && s2 > 0.5 && s2 < f.len - 0.5){
+      const qx = origin[0] + ux*t, qy = origin[1] + uy*t;
+      const d = Math.hypot(qx - x, qy - y);
+      if(d < bd){ bd = d; best = { p:[qx, qy], type:'line' }; }
+    }
+  }
+  return best;
+}
 function computeEditGeometry(){
   const es = (S.edit && S.edit.lines) ? S.edit : { lines: [], syms: [] };
   const lines = es.lines, syms = es.syms;
@@ -1817,6 +1916,7 @@ function computeEditGeometry(){
     let tStart = 0, tEnd = f.len; const cuts = [];
     for(const sy of syms){
       if(sy.host !== i) continue;
+      if(isGaugeType(sy.fam)) continue;   // gauges sit at the line end (no gap / no extension)
       const ext = SYM_HALF_PX + SYM_END_MARGIN_PX;
       tStart = Math.min(tStart, sy.t - ext);
       tEnd = Math.max(tEnd, sy.t + ext);
@@ -1850,6 +1950,13 @@ function computeEditGeometry(){
   const tplSc = PX_PER_MM;
   for(const sy of syms){
     const L = lines[sy.host]; if(!L) continue;
+    if(isGaugeType(sy.fam)){
+      const g = gaugePrimitives(sy); if(!g) continue;
+      for(const ln of g.lines) symLines.push({p0:ln[0], p1:ln[1]});
+      symElls.push({center:g.center, major:g.major, ratio:g.ratio});
+      for(const tx of g.texts) outTexts.push({text:tx.text, x:tx.x, y:tx.y, angle:tx.angle, heightMm:70});
+      continue;
+    }
     const f = lineFrame(L);
     const cx = L.p0[0] + f.ux*sy.t, cy = L.p0[1] + f.uy*sy.t;
     const hostAngle = Math.atan2(f.uy, f.ux) * 180 / Math.PI;
@@ -2012,14 +2119,14 @@ function draw(){
       if(selected){
         ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = lw + 10;
         ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]); ctx.stroke();
-        ctx.setLineDash([12,7]); ctx.strokeStyle = '#1565ff'; ctx.lineWidth = lw + 4;
+        ctx.setLineDash([12,7]); ctx.strokeStyle = '#00c2ff'; ctx.lineWidth = lw + 4;
         ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]); ctx.stroke();
         ctx.setLineDash([]);
       }
       for(const end of ['p0','p1']){
         const p = L[end]; const r = selected ? 8 : 5.5;
         ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI*2);
-        ctx.fillStyle = selected ? '#1565ff' : '#fffdf8'; ctx.fill();
+        ctx.fillStyle = selected ? '#00c2ff' : '#fffdf8'; ctx.fill();
         ctx.strokeStyle = selected ? '#ffffff' : (L.color === 2 ? '#1f6feb' : '#c56a18'); ctx.lineWidth = 2; ctx.stroke();
       }
     }
@@ -2029,19 +2136,20 @@ function draw(){
       if(c){
         ctx.beginPath(); ctx.arc(c.x, c.y, SYM_HALF_PX + 8, 0, Math.PI*2);
         ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.fill();
-        ctx.setLineDash([10,6]); ctx.strokeStyle = '#1565ff'; ctx.lineWidth = 3.5; ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = '#1565ff';
+        ctx.setLineDash([10,6]); ctx.strokeStyle = '#00c2ff'; ctx.lineWidth = 3.5; ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#00c2ff';
         ctx.beginPath(); ctx.arc(c.x, c.y, 4.5, 0, Math.PI*2); ctx.fill();
       }
     }
     // CAD-like line preview
     if(S.previewLine){
+      const pc = (S.drawColor === 2 ? LINE_COLORS[2].css : LINE_COLORS[1].css);
       ctx.setLineDash([10,6]);
-      ctx.strokeStyle = '#1565ff'; ctx.lineWidth = lw + 1.5;
+      ctx.strokeStyle = pc; ctx.lineWidth = lw + 2;
       ctx.beginPath(); ctx.moveTo(S.previewLine[0][0], S.previewLine[0][1]); ctx.lineTo(S.previewLine[1][0], S.previewLine[1][1]); ctx.stroke();
       ctx.setLineDash([]);
       const ep = S.previewLine[1];
-      ctx.fillStyle = '#1565ff'; ctx.beginPath(); ctx.arc(ep[0], ep[1], 4.5, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = pc; ctx.beginPath(); ctx.arc(ep[0], ep[1], 4.5, 0, Math.PI*2); ctx.fill();
     }
     // snap indicator (corner / T-junction)
     if(S.snapMark && S.snapMark.p){
@@ -2370,14 +2478,18 @@ function init(){
   document.querySelectorAll('#editorBar .color-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const col = Number(btn.dataset.color);
+      const name = col === 2 ? '藍色' : '咖啡色';
+      S.drawColor = col;
       if(S.sel && S.sel.type === 'line' && S.edit && S.edit.lines[S.sel.index]){
         pushUndo();
         S.edit.lines[S.sel.index].color = col;
-        toast('已把選取線段改成線色 ' + col);
-        updateStats(); draw();
+        toast('已把選取線段改成' + name + '，之後新畫的線也用' + name);
+      } else {
+        toast('目前線色：' + name + '（新畫的線段會使用這個顏色；選取線段後按顏色可改色）');
       }
-      S.drawColor = col;
       updateColorButtons();
+      updateStats();
+      draw();
     });
   });
   updateColorButtons();
@@ -2400,13 +2512,23 @@ function init(){
 
     // 1) armed symbol tool: click on a line to place
     if(S.tool && S.tool !== 'draw'){
-      const near = findNearestLine(x, y, 60);
-      if(near){
-        pushUndo();
-        S.edit.syms.push({ fam: S.tool, host: near.i, t: near.t });
-        S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-        updateStats(); draw();
-      } else toast('請點在線段附近');
+      if(isGaugeType(S.tool)){
+        const ep = findNearestEndpoint(x, y, 90);
+        if(ep){
+          pushUndo();
+          S.edit.syms.push({ fam: S.tool, host: ep.i, end: ep.end });
+          S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+          updateStats(); draw();
+        } else toast('請點在線段端點附近');
+      } else {
+        const near = findNearestLine(x, y, 60);
+        if(near){
+          pushUndo();
+          S.edit.syms.push({ fam: S.tool, host: near.i, t: near.t });
+          S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+          updateStats(); draw();
+        } else toast('請點在線段附近');
+      }
       S.tool = null; updatePaletteSelection();
       return;
     }
@@ -2419,9 +2541,10 @@ function init(){
         else { const near0 = findNearestLine(x, y, 14); if(near0) start = [near0.px, near0.py]; }
         S.drawStart = start; S.previewLine = [start, start]; S.sel = null; draw(); return;
       }
-      let end = snapIsoDir(S.drawStart, x, y, 180);
-      // snap to a nearby existing endpoint (corner) or another line's interior (T-junction)
-      const sn1 = findSnapPoint(x, y, -1);
+      const iso = isoDirToward(S.drawStart, x, y);
+      let end = [S.drawStart[0] + iso.ux*iso.len, S.drawStart[1] + iso.uy*iso.len];
+      // keep isometric angle: snap only to intersections ON this ray (T/corner)
+      const sn1 = raySnap(S.drawStart, iso.ux, iso.uy, x, y, -1);
       if(sn1) end = [sn1.p[0], sn1.p[1]];
       const len = Math.hypot(end[0]-S.drawStart[0], end[1]-S.drawStart[1]);
       if(len >= 8){
@@ -2446,7 +2569,11 @@ function init(){
     if(ep){
       pushUndo();
       S.sel = { type:'line', index: ep.i };
-      editDrag = { mode:'endpoint', i: ep.i, end: ep.end };
+      const L0 = S.edit.lines[ep.i];
+      const otherK = ep.end === 'p0' ? 'p1' : 'p0';
+      let ddx = L0[ep.end][0] - L0[otherK][0], ddy = L0[ep.end][1] - L0[otherK][1];
+      const dlen = Math.hypot(ddx, ddy) || 1;
+      editDrag = { mode:'endpoint', i: ep.i, end: ep.end, dir:[ddx/dlen, ddy/dlen] };
       cv.setPointerCapture(e.pointerId); draw(); return;
     }
     // 5) drag whole line
@@ -2464,15 +2591,22 @@ function init(){
     if(S.view !== 'edit' || !S.edit || !S.hasImage) return;
     const [x, y] = toCanvas(e);
     if(S.tool === 'draw' && S.drawStart){
-      let end = snapIsoDir(S.drawStart, x, y, 180);
-      const sn = findSnapPoint(x, y, -1);
+      const iso = isoDirToward(S.drawStart, x, y);
+      let end = [S.drawStart[0] + iso.ux*iso.len, S.drawStart[1] + iso.uy*iso.len];
+      const sn = raySnap(S.drawStart, iso.ux, iso.uy, x, y, -1);
       if(sn){ end = [sn.p[0], sn.p[1]]; S.snapMark = { p:end, type:sn.type }; } else S.snapMark = null;
       S.previewLine = [S.drawStart, end]; draw(); return;
     }
     if(editDrag){
       if(editDrag.mode === 'sym'){
-        const near = findNearestLine(x, y, 80);
-        if(near){ const sy = S.edit.syms[editDrag.index]; sy.host = near.i; sy.t = near.t; draw(); }
+        const sy = S.edit.syms[editDrag.index];
+        if(sy && isGaugeType(sy.fam)){
+          const ep = findNearestEndpoint(x, y, 110);
+          if(ep){ sy.host = ep.i; sy.end = ep.end; draw(); }
+        } else {
+          const near = findNearestLine(x, y, 80);
+          if(near){ sy.host = near.i; sy.t = near.t; draw(); }
+        }
       } else if(editDrag.mode === 'line'){
         const dx = x - editDrag.start[0], dy = y - editDrag.start[1];
         const L = S.edit.lines[editDrag.i];
@@ -2493,14 +2627,15 @@ function init(){
         const L = S.edit.lines[editDrag.i];
         const otherEnd = editDrag.end === 'p0' ? 'p1' : 'p0';
         const origin = L[otherEnd];
-        // priority: snap to other endpoints (corner) / other line interior (T-junction), else iso direction
-        const sn2 = findSnapPoint(x, y, editDrag.i);
-        if(sn2){ L[editDrag.end] = [sn2.p[0], sn2.p[1]]; S.snapMark = { p:sn2.p, type:sn2.type }; }
-        else {
-          const np = snapIsoDir(origin, x, y, 12);
-          if(Math.hypot(np[0]-origin[0], np[1]-origin[1]) >= 6) L[editDrag.end] = np;
-          S.snapMark = null;
-        }
+        const ux = editDrag.dir[0], uy = editDrag.dir[1];
+        // constrained along the original line direction (angle never changes)
+        let t = (x - origin[0])*ux + (y - origin[1])*uy;
+        if(t < 6) t = 6;
+        let np = [origin[0] + ux*t, origin[1] + uy*t];
+        const sn2 = raySnap(origin, ux, uy, x, y, editDrag.i);
+        if(sn2){ np = [sn2.p[0], sn2.p[1]]; S.snapMark = { p:sn2.p, type:sn2.type }; }
+        else S.snapMark = null;
+        L[editDrag.end] = np;
         draw();
       }
       return;
