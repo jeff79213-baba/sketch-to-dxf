@@ -1770,6 +1770,8 @@ function alignSymbolT(hostIdx, fam, t, excludeSymIdx){
   if(!S.edit || isGaugeType(fam)) return t;
   const lines = S.edit.lines; const HL = lines[hostIdx]; if(!HL) return t;
   const hf = lineFrame(HL);
+  // only align to peer positions that actually fit ON this line segment (so a valve can always be placed mid-line)
+  const margin = Math.max(0, Math.min(SYM_HALF_PX, hf.len/2 - 1));
   let bestT = null, bestD = 1e9;
   for(let j=0;j<lines.length;j++){
     if(j === hostIdx) continue;
@@ -1781,6 +1783,7 @@ function alignSymbolT(hostIdx, fam, t, excludeSymIdx){
       if(sy.host !== j || String(sy.fam) !== String(fam) || isGaugeType(sy.fam) || sy.end) continue;
       const c = symCenter(sy); if(!c) continue;
       const tOnHost = (c.x - HL.p0[0])*hf.ux + (c.y - HL.p0[1])*hf.uy;
+      if(tOnHost < margin || tOnHost > hf.len - margin) continue;   // would fall outside the line
       const d = Math.abs(tOnHost - t);
       if(d < bestD){ bestD = d; bestT = tOnHost; }
     }
@@ -1807,23 +1810,37 @@ function reanchorSymbolsOnLine(lineIdx, prevLine){
 }
 function placeSymbolSmart(fam, x, y){
   if(!S.edit || !isSymbolType(fam)) { toast('無效的符號'); return false; }
-  if(isGaugeType(fam) || S.placeMode === 'end'){
+  if(isGaugeType(fam)){
     const ep = findNearestEndpoint(x, y, 90);
-    if(!ep){ toast(isGaugeType(fam) ? '請把表頭放到線段端點附近' : '請點線段端點附近（線尾端模式）'); return false; }
+    if(!ep){ toast('請把表頭放到線段端點附近'); return false; }
     pushUndo();
     S.edit.syms.push({ fam:String(fam), host:ep.i, end:ep.end, color: S.drawColor || 1 });
     S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-    toast(isGaugeType(fam) ? '表頭已對到線段端點（管線不會凸出）' : '符號已放到線段尾端');
+    toast('表頭已對到線段端點（管線不會凸出）');
     updateStats(); draw();
     return true;
   }
+  if(S.placeMode === 'end'){
+    const ep = findNearestEndpoint(x, y, 60);
+    if(ep){
+      pushUndo();
+      S.edit.syms.push({ fam:String(fam), host:ep.i, end:ep.end, color: S.drawColor || 1 });
+      S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+      toast('符號已放到線段尾端');
+      updateStats(); draw();
+      return true;
+    }
+    // no endpoint nearby: fall through and place on the line at the clicked spot (中段) so placement never gets stuck
+  }
   const near = findNearestLine(x, y, 70);
-  if(!near){ toast('請點線段附近'); return false; }
+  if(!near){ toast(S.placeMode === 'end' ? '請點線段端點附近或線段中間' : '請點線段附近'); return false; }
   pushUndo();
-  const alignedT = alignSymbolT(near.i, fam, near.t);
+  const fallbackT = Math.max(Math.min(SYM_HALF_PX, near.f.len/2), Math.min(near.f.len - Math.min(SYM_HALF_PX, near.f.len/2), near.t));
+  const alignedT = alignSymbolT(near.i, fam, fallbackT);
   S.edit.syms.push({ fam:String(fam), host:near.i, t:alignedT, color: S.drawColor || 1 });
   S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-  toast(alignedT !== near.t ? '已放置符號，並對齊平行線上的同符號位置' : '已把符號吸附到線上（缺口與線端自動調整）');
+  if(S.placeMode === 'end') toast('附近沒有線端點，已放在線段中間（也可點線段端點放尾端）');
+  else toast(alignedT !== fallbackT ? '已放置符號，並對齊平行線上的同符號位置' : '已把符號吸附到線上（缺口與線端自動調整）');
   updateStats(); draw();
   return true;
 }
@@ -2232,28 +2249,35 @@ function draw(){
       const L = S.edit.lines[i];
       const selected = (S.sel && S.sel.type === 'line' && S.sel.index === i) || (S.tool === 'chamfer' && S.chamferFirst === i);
       if(selected){
-        ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = lw + 10;
-        ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]); ctx.stroke();
-        ctx.setLineDash([12,7]); ctx.strokeStyle = '#00c2ff'; ctx.lineWidth = lw + 4;
-        ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]); ctx.stroke();
+        // strongly visible selection: dark shadow + thick bright cyan underline + white dashed overlay
+        ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]);
+        ctx.strokeStyle = 'rgba(8,18,32,0.55)'; ctx.lineWidth = lw + 16; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]);
+        ctx.strokeStyle = '#00c8ff'; ctx.lineWidth = lw + 9; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]);
+        ctx.setLineDash([14,9]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = lw + 3; ctx.stroke();
         ctx.setLineDash([]);
       }
       for(const end of ['p0','p1']){
-        const p = L[end]; const r = selected ? 8 : 5.5;
+        const p = L[end]; const r = selected ? 10 : 5.5;
         ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI*2);
-        ctx.fillStyle = selected ? '#00c2ff' : '#fffdf8'; ctx.fill();
-        ctx.strokeStyle = selected ? '#ffffff' : (L.color === 2 ? '#1f6feb' : '#c56a18'); ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = selected ? '#ffd400' : '#fffdf8'; ctx.fill();
+        ctx.strokeStyle = selected ? '#101828' : (L.color === 2 ? '#1f6feb' : '#c56a18'); ctx.lineWidth = selected ? 2.5 : 2; ctx.stroke();
       }
     }
     // selected symbol: white translucent fill + blue dashed frame + centre dot
     if(S.sel && S.sel.type === 'sym' && S.edit.syms[S.sel.index]){
       const c = symCenter(S.edit.syms[S.sel.index]);
       if(c){
-        ctx.beginPath(); ctx.arc(c.x, c.y, SYM_HALF_PX + 8, 0, Math.PI*2);
-        ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.fill();
-        ctx.setLineDash([10,6]); ctx.strokeStyle = '#00c2ff'; ctx.lineWidth = 3.5; ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = '#00c2ff';
-        ctx.beginPath(); ctx.arc(c.x, c.y, 4.5, 0, Math.PI*2); ctx.fill();
+        const R = SYM_HALF_PX + 16;
+        // strongly visible selection: yellow glow fill + dark shadow + thick cyan ring + white dashes
+        ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(255,212,0,0.26)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(8,18,32,0.55)'; ctx.lineWidth = 13; ctx.stroke();
+        ctx.strokeStyle = '#00c8ff'; ctx.lineWidth = 7; ctx.stroke();
+        ctx.setLineDash([12,8]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6; ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#ffd400'; ctx.strokeStyle = '#101828'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(c.x, c.y, 6, 0, Math.PI*2); ctx.fill(); ctx.stroke();
       }
     }
     // CAD-like line preview
