@@ -1760,7 +1760,7 @@ function applyParallelSpacing(hostIdx){
 }
 function placeSymbolOnLine(fam, near){
   if(!S.edit || !VALVE_TEMPLATES[fam]) return false;
-  S.edit.syms.push({ fam: String(fam), host: near.i, t: near.t });
+  S.edit.syms.push({ fam: String(fam), host: near.i, t: near.t, color: S.drawColor || 1 });
   S.sel = { type:'sym', index: S.edit.syms.length - 1 };
   updateStats(); draw();
   return true;
@@ -1793,7 +1793,7 @@ function placeSymbolSmart(fam, x, y){
     const ep = findNearestEndpoint(x, y, 90);
     if(!ep){ toast(isGaugeType(fam) ? '請把表頭放到線段端點附近' : '請點線段端點附近（線尾端模式）'); return false; }
     pushUndo();
-    S.edit.syms.push({ fam:String(fam), host:ep.i, end:ep.end });
+    S.edit.syms.push({ fam:String(fam), host:ep.i, end:ep.end, color: S.drawColor || 1 });
     S.sel = { type:'sym', index: S.edit.syms.length - 1 };
     toast(isGaugeType(fam) ? '表頭已對到線段端點（管線不會凸出）' : '符號已放到線段尾端');
     updateStats(); draw();
@@ -1803,7 +1803,7 @@ function placeSymbolSmart(fam, x, y){
   if(!near){ toast('請點線段附近'); return false; }
   pushUndo();
   const alignedT = alignSymbolT(near.i, fam, near.t);
-  S.edit.syms.push({ fam:String(fam), host:near.i, t:alignedT });
+  S.edit.syms.push({ fam:String(fam), host:near.i, t:alignedT, color: S.drawColor || 1 });
   S.sel = { type:'sym', index: S.edit.syms.length - 1 };
   toast(alignedT !== near.t ? '已放置符號，並對齊平行線上的同符號位置' : '已把符號吸附到線上（缺口與線端自動調整）');
   updateStats(); draw();
