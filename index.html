@@ -190,6 +190,24 @@
     background:#fff;outline:none;
   }
   .text-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(194,71,31,.12)}
+
+  #editorBar{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+  .editor-tools{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+  .tool-btn{
+    display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);
+    padding:6px 10px;font-family:inherit;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;user-select:none;line-height:1.25;
+    transition:border-color .15s,background .15s,box-shadow .15s;
+  }
+  .tool-btn:hover{border-color:var(--accent);background:var(--accent-soft)}
+  .tool-btn canvas{display:block;flex:0 0 auto}
+  .tool-btn small{font-weight:500;font-size:11px;color:var(--muted)}
+  .tool-btn .plus{font-size:18px;color:var(--accent);font-weight:800;line-height:1}
+  .tool-btn.selected{border-color:#1f6feb;background:#e8f1ff;box-shadow:0 0 0 3px rgba(31,111,235,.18)}
+  .tool-btn.small{padding:9px 12px;font-size:12.5px}
+  .tool-btn:disabled{opacity:.4;cursor:not-allowed}
+  .tool-sep{width:1px;background:var(--line);margin:2px 4px}
+  .editor-hint{margin:10px 2px 0;font-size:12px;color:var(--muted);line-height:1.6}
+  kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fff;color:var(--ink)}
   .toast{
     position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);background:var(--ink);color:#fff;font-size:13.5px;font-weight:600;
     padding:11px 16px;border-radius:10px;box-shadow:0 14px 30px -12px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50;
@@ -274,6 +292,23 @@
           <div class="busy" id="busy"><div class="spinner"></div><span>分析線段中…</span></div>
         </div>
         <div class="no-lines" id="noLines">這組設定下沒有抓到夠長的線段。試著把「最短線段長度」調小，或把「筆畫粗細門檻」調低。</div>
+
+        <!-- editor toolbar: symbol buttons + CAD-like line tool + undo/redo -->
+        <div id="editorBar" hidden>
+          <div class="editor-tools">
+            <button type="button" class="tool-btn" draggable="true" data-sym="150" title="3/4&quot; 斜向 A 型（管軸 150°）"><canvas width="78" height="48"></canvas><span>3/4" A<br><small>150°</small></span></button>
+            <button type="button" class="tool-btn" draggable="true" data-sym="30" title="3/4&quot; 斜向 B 型（管軸 30°）"><canvas width="78" height="48"></canvas><span>3/4" B<br><small>30°</small></span></button>
+            <button type="button" class="tool-btn" draggable="true" data-sym="90" title="2-1/2&quot; 垂直左型"><canvas width="78" height="48"></canvas><span>垂直左<br><small>2-1/2"</small></span></button>
+            <button type="button" class="tool-btn" draggable="true" data-sym="90m" title="2-1/2&quot; 垂直右型"><canvas width="78" height="48"></canvas><span>垂直右<br><small>2-1/2"</small></span></button>
+            <span class="tool-sep"></span>
+            <button type="button" class="tool-btn" id="drawLineTool" data-tool="draw" title="畫線（快捷鍵 L）：點起點→點終點，可連續畫；Esc/右鍵結束"><span class="plus">＋</span><span>畫線 <kbd>L</kbd><br><small>點起點→終點</small></span></button>
+            <span class="tool-sep"></span>
+            <button type="button" class="tool-btn small" id="undoBtn" title="復原 (Ctrl+Z)">↶ 復原</button>
+            <button type="button" class="tool-btn small" id="redoBtn" title="重做 (Ctrl+Y)">↷ 重做</button>
+            <button type="button" class="tool-btn small" id="resetEditBtn" title="回到原始辨識結果">重設</button>
+          </div>
+          <p class="editor-hint">編輯模式：拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>符號</b>可移動（雙擊刪除）；選取後按 <kbd>Delete</kbd> 刪除；<kbd>L</kbd> 畫線、<kbd>Esc</kbd> 取消；<kbd>Ctrl+Z</kbd> 復原。</p>
+        </div>
       </div>
     </section>
 
@@ -294,24 +329,6 @@
             </button>
           </div>
         </div>
-      </section>
-
-      <section class="panel card" id="editPanel">
-        <div class="panel-title">編輯工具</div>
-        <p class="help" style="margin:0 0 10px">切到「編輯」模式後：<b>線段</b>可拖曳端點或整條移動，<b>符號</b>可拖曳移動；也可點選下方圖示再點線段放置，「新增線段」可從線段端點繼續畫。雙擊符號或選取後按 Delete 可刪除。</p>
-        <div class="palette" id="valvePalette">
-          <div class="palette-item" draggable="true" data-sym="150"><canvas class="pal-icon" width="78" height="48"></canvas><span>3/4" 斜向 A 型<br><small>管軸 150°（左斜）</small></span></div>
-          <div class="palette-item" draggable="true" data-sym="30"><canvas class="pal-icon" width="78" height="48"></canvas><span>3/4" 斜向 B 型<br><small>管軸 30°（右斜）</small></span></div>
-          <div class="palette-item" draggable="true" data-sym="90"><canvas class="pal-icon" width="78" height="48"></canvas><span>2-1/2" 垂直左型<br><small>垂直管（左面向）</small></span></div>
-          <div class="palette-item" draggable="true" data-sym="90m"><canvas class="pal-icon" width="78" height="48"></canvas><span>2-1/2" 垂直右型<br><small>垂直管（右面向）</small></span></div>
-          <div class="palette-item tool-item" id="drawLineTool" data-tool="draw"><span>＋ 新增線段<br><small>從線段端點沿方向繼續畫</small></span></div>
-        </div>
-        <div id="autoSymBox" style="margin-top:14px" hidden>
-          <label style="display:block;margin-bottom:6px">符號清單（可拖曳移動／刪除）</label>
-          <div id="autoSymList" class="auto-sym-list"></div>
-        </div>
-        <button type="button" class="btn btn-soft" id="resetEditBtn" style="width:100%;margin-top:12px">重設編輯（回到原始辨識結果）</button>
-        <p class="help" style="margin-top:10px">自動比例：符號沿管軸 275.16 mm（範本尺寸）、缺口半長 103.75 mm、線端留 40 mm；相鄰平行管線放置符號時自動排成 400 mm。尺寸標註功能已移除。</p>
       </section>
 
       <section class="panel card">
@@ -1524,6 +1541,44 @@ function nearBorder(s, W, H, margin){
    Interactive edit layer: user-placed valve symbols + dimension text,
    with automatic gap / line extension / 400 mm parallel spacing.
    ============================================================ */
+/* ---------- undo / redo (snapshots of S.edit) ---------- */
+let undoStack = [], redoStack = [];
+function cloneEditObject(){
+  if(!S.edit) return null;
+  return {
+    lines: S.edit.lines.map(L => ({ p0:[L.p0[0], L.p0[1]], p1:[L.p1[0], L.p1[1]] })),
+    syms: S.edit.syms.map(sy => ({ fam:sy.fam, host:sy.host, t:sy.t }))
+  };
+}
+function pushUndo(){
+  if(!S.edit) return;
+  undoStack.push(cloneEditObject());
+  if(undoStack.length > 100) undoStack.shift();
+  redoStack.length = 0;
+  updateUndoButtons();
+}
+function undoEdit(){
+  if(!undoStack.length){ toast('沒有可復原的步驟'); return; }
+  redoStack.push(cloneEditObject());
+  S.edit = undoStack.pop();
+  S.sel = null; S.previewLine = null;
+  updateStats(); draw(); updateUndoButtons();
+  toast('已復原');
+}
+function redoEdit(){
+  if(!redoStack.length){ toast('沒有可重做的步驟'); return; }
+  undoStack.push(cloneEditObject());
+  S.edit = redoStack.pop();
+  S.sel = null; S.previewLine = null;
+  updateStats(); draw(); updateUndoButtons();
+  toast('已重做');
+}
+function updateUndoButtons(){
+  const u = $('undoBtn'), r = $('redoBtn');
+  if(u) u.disabled = undoStack.length === 0;
+  if(r) r.disabled = redoStack.length === 0;
+}
+
 function lineFrame(L){
   const dx = L.p1[0]-L.p0[0], dy = L.p1[1]-L.p0[1];
   const len = Math.hypot(dx, dy) || 1e-6;
@@ -1584,12 +1639,9 @@ function applyParallelSpacing(hostIdx){
   }
   return true;
 }
-function placeSymbolOnLine(fam, near, respace){
+function placeSymbolOnLine(fam, near){
   if(!S.edit || !VALVE_TEMPLATES[fam]) return false;
-  let t = near.t;
-  if(respace) applyParallelSpacing(near.i);
-  // perpendicular translation by respacing leaves along-line parameter t unchanged
-  S.edit.syms.push({ fam: String(fam), host: near.i, t });
+  S.edit.syms.push({ fam: String(fam), host: near.i, t: near.t });
   S.sel = { type:'sym', index: S.edit.syms.length - 1 };
   updateStats(); draw();
   return true;
@@ -1600,11 +1652,10 @@ function handleEditorDrop(payload, x, y){
   if(!VALVE_TEMPLATES[fam]) return false;
   const near = findNearestLine(x, y, 60);
   if(!near){ toast('請把圖案拖到線段附近'); return false; }
-  const moved = applyParallelSpacing(near.i);
-  // re-find after respacing (host line shifted perpendicular, t unchanged)
+  pushUndo();
   S.edit.syms.push({ fam: String(fam), host: near.i, t: near.t });
   S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-  toast(moved ? '已吸附閥門符號，相鄰平行管線已自動排成 400 mm' : '已把閥門符號吸附到線上（缺口與線端延伸已自動調整）');
+  toast('已把閥門符號吸附到線上（缺口與線端自動調整）');
   updateStats(); draw();
   return true;
 }
@@ -1826,35 +1877,44 @@ function draw(){
     ctx.stroke();
   }
   if(mode === 'edit' && S.edit){
+    ctx.lineCap = 'round';
     // endpoint handles for every editable base line
-    ctx.lineWidth = 1.6;
     for(let i=0;i<S.edit.lines.length;i++){
       const L = S.edit.lines[i];
       const selected = S.sel && S.sel.type === 'line' && S.sel.index === i;
       if(selected){
-        ctx.strokeStyle = 'rgba(31,111,235,0.65)'; ctx.lineWidth = lw + 6;
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = lw + 10;
         ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]); ctx.stroke();
-        ctx.lineWidth = 1.6;
+        ctx.setLineDash([12,7]); ctx.strokeStyle = '#1565ff'; ctx.lineWidth = lw + 4;
+        ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]); ctx.stroke();
+        ctx.setLineDash([]);
       }
       for(const end of ['p0','p1']){
-        const p = L[end];
-        ctx.beginPath(); ctx.arc(p[0], p[1], selected ? 7 : 5, 0, Math.PI*2);
-        ctx.fillStyle = selected ? '#1f6feb' : '#fffdf8'; ctx.fill();
-        ctx.strokeStyle = '#c56a18'; ctx.stroke();
+        const p = L[end]; const r = selected ? 8 : 5.5;
+        ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI*2);
+        ctx.fillStyle = selected ? '#1565ff' : '#fffdf8'; ctx.fill();
+        ctx.strokeStyle = selected ? '#ffffff' : '#c56a18'; ctx.lineWidth = 2; ctx.stroke();
       }
     }
-    // selected symbol highlight
+    // selected symbol: white translucent fill + blue dashed frame + centre dot
     if(S.sel && S.sel.type === 'sym' && S.edit.syms[S.sel.index]){
       const c = symCenter(S.edit.syms[S.sel.index]);
       if(c){
-        ctx.beginPath(); ctx.arc(c.x, c.y, SYM_HALF_PX * 0.95, 0, Math.PI*2);
-        ctx.strokeStyle = 'rgba(31,111,235,0.8)'; ctx.lineWidth = 2; ctx.setLineDash([6,4]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(c.x, c.y, SYM_HALF_PX + 8, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.fill();
+        ctx.setLineDash([10,6]); ctx.strokeStyle = '#1565ff'; ctx.lineWidth = 3.5; ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#1565ff';
+        ctx.beginPath(); ctx.arc(c.x, c.y, 4.5, 0, Math.PI*2); ctx.fill();
       }
     }
-    // line-drawing preview
+    // CAD-like line preview
     if(S.previewLine){
-      ctx.beginPath(); ctx.moveTo(S.previewLine[0][0], S.previewLine[0][1]); ctx.lineTo(S.previewLine[1][0], S.previewLine[1][1]);
-      ctx.strokeStyle = '#1f6feb'; ctx.lineWidth = lw; ctx.setLineDash([9,6]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.setLineDash([10,6]);
+      ctx.strokeStyle = '#1565ff'; ctx.lineWidth = lw + 1.5;
+      ctx.beginPath(); ctx.moveTo(S.previewLine[0][0], S.previewLine[0][1]); ctx.lineTo(S.previewLine[1][0], S.previewLine[1][1]); ctx.stroke();
+      ctx.setLineDash([]);
+      const ep = S.previewLine[1];
+      ctx.fillStyle = '#1565ff'; ctx.beginPath(); ctx.arc(ep[0], ep[1], 4.5, 0, Math.PI*2); ctx.fill();
     }
   }
 }
@@ -1909,8 +1969,11 @@ async function reprocess(){
     syms: (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }))
   };
   S.initSyms = (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }));
-  S.sel = null; S.tool = null; S.previewLine = null;
+  S.sel = null; S.tool = null; S.previewLine = null; S.drawStart = null;
+  undoStack = []; redoStack = [];
   if(typeof updatePaletteSelection === 'function') updatePaletteSelection();
+  if(typeof updateEditorBar === 'function') updateEditorBar();
+  if(typeof updateUndoButtons === 'function') updateUndoButtons();
   S.outW = res.W; S.outH = res.H;
   S.isoInfo = res.transform ? {phase:res.phase, deltaDeg:res.deltaDeg, T:res.transform} : null;
   S.outCanvas = res.transform ? buildTransformedImage(S.src, res.transform, res.W, res.H) : S.src;
@@ -1922,30 +1985,13 @@ async function reprocess(){
 
 function removeSym(idx){
   if(!S.edit || idx < 0 || idx >= S.edit.syms.length) return;
+  pushUndo();
   S.edit.syms.splice(idx, 1);
   if(S.sel && S.sel.type === 'sym') S.sel = null;
   toast('已刪除符號');
   updateStats(); draw();
 }
-function renderSymList(){
-  const box = $('autoSymBox'), list = $('autoSymList');
-  if(!box || !list) return;
-  const syms = (S.edit && S.edit.syms) ? S.edit.syms : [];
-  list.innerHTML = '';
-  box.hidden = syms.length === 0;
-  syms.forEach((sy, i) => {
-    const chip = document.createElement('span'); chip.className = 'auto-chip';
-    const tplName = sy.fam === '90m' ? '垂直右' : (sy.fam === '90' ? '垂直左' : sy.fam + '°');
-    chip.appendChild(document.createTextNode('符號 ' + (i + 1) + '（' + tplName + '）'));
-    const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = '✕ 刪除';
-    btn.title = '刪除這個符號';
-    btn.addEventListener('click', () => removeSym(i));
-    chip.appendChild(btn);
-    list.appendChild(chip);
-  });
-}
 function updateStats(){
-  renderSymList();
   const geo = computeEditGeometry();
   $('statCount').textContent = geo.segments.length;
   const nSym = geo.symEllipses.length;
@@ -2082,6 +2128,7 @@ function init(){
     btn.addEventListener('click', () => {
       S.view = btn.dataset.view;
       document.querySelectorAll('.segmented button').forEach(b => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
+      if(typeof updateEditorBar === 'function') updateEditorBar();
       draw();
     });
   });
@@ -2099,7 +2146,7 @@ function init(){
   // draw valve-symbol preview icons inside the palette items (reference orange)
   (function drawPaletteIcons(){
     const ORANGE = '#c56a18';
-    document.querySelectorAll('#valvePalette .palette-item').forEach(el => {
+    document.querySelectorAll('#editorBar .tool-btn[data-sym]').forEach(el => {
       const cv2 = el.querySelector('canvas'); if(!cv2) return;
       const tpl = VALVE_TEMPLATES[el.dataset.sym]; if(!tpl) return;
       const ctx2 = cv2.getContext('2d'); const cw = cv2.width, ch = cv2.height;
@@ -2131,37 +2178,45 @@ function init(){
   // isometric angle correction toggle
   $('chkIso').addEventListener('change', () => { if(S.hasImage) scheduleReprocess(); });
 
-  // ---- editor interaction: drag/tap palette, move lines/symbols, continue drawing ----
-  const cv = $('canvas');
-  let editDrag = null;
-
-  function canvasPoint(e){
-    const r = cv.getBoundingClientRect();
-    return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height];
-  }
+  // ---- editor interaction: bottom toolbar, drag lines/symbols, CAD-like LINE command ----
+  window.updateEditorBar = function(){
+    const bar = $('editorBar'); if(!bar) return;
+    bar.hidden = !(S.hasImage && S.view === 'edit');
+  };
   window.updatePaletteSelection = function(){
-    document.querySelectorAll('#valvePalette .palette-item').forEach(el => {
+    document.querySelectorAll('#editorBar .tool-btn').forEach(el => {
       const sym = el.dataset.sym, tool = el.dataset.tool;
       el.classList.toggle('selected', (sym && S.tool === sym) || (tool && S.tool === tool));
     });
   };
-  document.querySelectorAll('#valvePalette .palette-item').forEach(el => {
-    // drag & drop (HTML5) still works for symbols
-    if(el.dataset.sym){
-      el.addEventListener('dragstart', e => {
-        e.dataTransfer.setData('text/plain', 'sym:' + el.dataset.sym);
-        e.dataTransfer.effectAllowed = 'copy';
-      });
-    }
-    // click to arm tool: click symbol icon -> click on line to place; draw tool -> drag to draw line
+  const cv = $('canvas');
+  let editDrag = null;
+  function toCanvas(e){
+    const r = cv.getBoundingClientRect();
+    return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height];
+  }
+  document.querySelectorAll('#editorBar .tool-btn[data-sym]').forEach(el => {
+    el.addEventListener('dragstart', e => {
+      e.dataTransfer.setData('text/plain', 'sym:' + el.dataset.sym);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
     el.addEventListener('click', () => {
-      const tool = el.dataset.tool || el.dataset.sym;
-      S.tool = (S.tool === tool) ? null : tool;
-      if(S.view !== 'edit' && S.hasImage && S.tool){ S.view = 'edit'; document.querySelectorAll('.segmented button').forEach(b => b.setAttribute('aria-selected', b.dataset.view === 'edit' ? 'true' : 'false')); draw(); }
-      updatePaletteSelection();
-      if(S.tool) toast(S.tool === 'draw' ? '新增線段：從線段端點或空白處拖曳畫線（沿等角方向）' : '請在畫布上點選一條線段放置所選符號');
+      S.tool = (S.tool === el.dataset.sym) ? null : el.dataset.sym;
+      S.drawStart = null; S.previewLine = null;
+      updatePaletteSelection(); draw();
+      if(S.tool) toast('請在畫布上點一條線段放置所選符號');
     });
   });
+  function toggleDrawTool(){
+    if(S.tool === 'draw'){ S.tool = null; S.drawStart = null; S.previewLine = null; }
+    else { S.tool = 'draw'; S.sel = null; S.drawStart = null; S.previewLine = null; }
+    updatePaletteSelection(); draw();
+    if(S.tool === 'draw') toast('畫線模式：點起點 → 點終點（可連續畫；Esc 或右鍵結束）');
+  }
+  $('drawLineTool').addEventListener('click', toggleDrawTool);
+  $('undoBtn').addEventListener('click', undoEdit);
+  $('redoBtn').addEventListener('click', redoEdit);
+
   cv.addEventListener('dragover', e => {
     if(S.view === 'edit' && S.hasImage){ e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
   });
@@ -2169,140 +2224,169 @@ function init(){
     if(S.view !== 'edit' || !S.hasImage) return;
     e.preventDefault(); e.stopPropagation();
     const payload = e.dataTransfer.getData('text/plain'); if(!payload) return;
-    const [x, y] = canvasPoint(e);
+    const [x, y] = toCanvas(e);
     handleEditorDrop(payload, x, y);
   });
 
   cv.addEventListener('pointerdown', e => {
     if(S.view !== 'edit' || !S.edit || !S.hasImage) return;
     if(e.button !== 0) return;
-    cv.setPointerCapture(e.pointerId);
-    const [x, y] = canvasPoint(e);
+    const [x, y] = toCanvas(e);
 
-    // 1) armed placement tool
+    // 1) armed symbol tool: click on a line to place
     if(S.tool && S.tool !== 'draw'){
       const near = findNearestLine(x, y, 60);
       if(near){
-        const moved = applyParallelSpacing(near.i);
+        pushUndo();
         S.edit.syms.push({ fam: S.tool, host: near.i, t: near.t });
         S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-        if(moved) toast('已吸附閥門符號，相鄰平行線自動排成 400 mm');
         updateStats(); draw();
       } else toast('請點在線段附近');
       S.tool = null; updatePaletteSelection();
       return;
     }
-    // 2) draw new line (continue from endpoint / line)
+    // 2) CAD-like LINE command: click start, click end, chains until Esc/right-click
     if(S.tool === 'draw'){
-      let start = [x, y], startDir = null;
-      const ep = hitEndpointAt(x, y);
-      if(ep){
-        const L = S.edit.lines[ep.i]; start = [L[ep.end][0], L[ep.end][1]];
-        const f = lineFrame(L); startDir = [f.ux, f.uy];
-      } else {
-        const near = findNearestLine(x, y, 14);
-        if(near){ start = [near.px, near.py]; startDir = [near.f.ux, near.f.uy]; }
+      if(!S.drawStart){
+        let start = [x, y];
+        const ep0 = hitEndpointAt(x, y);
+        if(ep0){ const L = S.edit.lines[ep0.i]; start = [L[ep0.end][0], L[ep0.end][1]]; }
+        else { const near0 = findNearestLine(x, y, 14); if(near0) start = [near0.px, near0.py]; }
+        S.drawStart = start; S.previewLine = [start, start]; S.sel = null; draw(); return;
       }
-      editDrag = { mode:'draw', start, moved:false };
-      S.previewLine = [start, start];
-      S.sel = null; draw();
+      let end = snapIsoDir(S.drawStart, x, y, 180);
+      // snap to a nearby existing endpoint
+      let snapEp = null, bd = 14;
+      for(let i=0;i<S.edit.lines.length;i++){
+        const L = S.edit.lines[i];
+        for(const k of ['p0','p1']){
+          const p = L[k]; const d = Math.hypot(p[0]-end[0], p[1]-end[1]);
+          if(d < bd){ bd = d; snapEp = [p[0], p[1]]; }
+        }
+      }
+      if(snapEp) end = snapEp;
+      const len = Math.hypot(end[0]-S.drawStart[0], end[1]-S.drawStart[1]);
+      if(len >= 8){
+        pushUndo();
+        S.edit.lines.push({ p0:[S.drawStart[0], S.drawStart[1]], p1:[end[0], end[1]] });
+        S.sel = { type:'line', index: S.edit.lines.length - 1 };
+        S.drawStart = end; S.previewLine = [end, end];
+        updateStats(); draw(); toast('已新增線段（可繼續點下一段；Esc 或右鍵結束）');
+      } else toast('線段太短');
       return;
     }
-    // 3) existing symbol -> drag along/onto lines
+    // 3) drag existing symbol
     const syIdx = hitSymbolAt(x, y);
     if(syIdx >= 0){
+      pushUndo();
       S.sel = { type:'sym', index: syIdx };
-      editDrag = { mode:'sym', index: syIdx, offX:0, offY:0 };
-      draw(); return;
+      editDrag = { mode:'sym', index: syIdx };
+      cv.setPointerCapture(e.pointerId); draw(); return;
     }
-    // 4) line endpoint -> drag endpoint
+    // 4) drag line endpoint
     const ep = hitEndpointAt(x, y);
     if(ep){
+      pushUndo();
       S.sel = { type:'line', index: ep.i };
       editDrag = { mode:'endpoint', i: ep.i, end: ep.end };
-      draw(); return;
+      cv.setPointerCapture(e.pointerId); draw(); return;
     }
-    // 5) line body -> drag whole line
+    // 5) drag whole line
     const li = hitLineAt(x, y, 10);
     if(li >= 0){
+      pushUndo();
       S.sel = { type:'line', index: li };
       editDrag = { mode:'line', i: li, start:[x, y], orig:{ p0:[S.edit.lines[li].p0[0], S.edit.lines[li].p0[1]], p1:[S.edit.lines[li].p1[0], S.edit.lines[li].p1[1]] } };
-      draw(); return;
+      cv.setPointerCapture(e.pointerId); draw(); return;
     }
-    // 6) empty: deselect
     S.sel = null; draw();
   });
 
   cv.addEventListener('pointermove', e => {
-    if(!editDrag || S.view !== 'edit' || !S.edit) return;
-    const [x, y] = canvasPoint(e);
-    if(editDrag.mode === 'sym'){
-      const near = findNearestLine(x, y, 80);
-      if(near){
-        const sy = S.edit.syms[editDrag.index];
-        sy.host = near.i; sy.t = near.t;
+    if(S.view !== 'edit' || !S.edit || !S.hasImage) return;
+    const [x, y] = toCanvas(e);
+    if(S.tool === 'draw' && S.drawStart){
+      const end = snapIsoDir(S.drawStart, x, y, 180);
+      S.previewLine = [S.drawStart, end]; draw(); return;
+    }
+    if(editDrag){
+      if(editDrag.mode === 'sym'){
+        const near = findNearestLine(x, y, 80);
+        if(near){ const sy = S.edit.syms[editDrag.index]; sy.host = near.i; sy.t = near.t; draw(); }
+      } else if(editDrag.mode === 'line'){
+        const dx = x - editDrag.start[0], dy = y - editDrag.start[1];
+        const L = S.edit.lines[editDrag.i];
+        L.p0 = [editDrag.orig.p0[0] + dx, editDrag.orig.p0[1] + dy];
+        L.p1 = [editDrag.orig.p1[0] + dx, editDrag.orig.p1[1] + dy];
+        draw();
+      } else if(editDrag.mode === 'endpoint'){
+        const L = S.edit.lines[editDrag.i];
+        const otherEnd = editDrag.end === 'p0' ? 'p1' : 'p0';
+        const origin = L[otherEnd];
+        const np = snapIsoDir(origin, x, y, 12);
+        if(Math.hypot(np[0]-origin[0], np[1]-origin[1]) >= 6) L[editDrag.end] = np;
         draw();
       }
-    } else if(editDrag.mode === 'line'){
-      const dx = x - editDrag.start[0], dy = y - editDrag.start[1];
-      const L = S.edit.lines[editDrag.i];
-      L.p0 = [editDrag.orig.p0[0] + dx, editDrag.orig.p0[1] + dy];
-      L.p1 = [editDrag.orig.p1[0] + dx, editDrag.orig.p1[1] + dy];
-      draw();
-    } else if(editDrag.mode === 'endpoint'){
-      const L = S.edit.lines[editDrag.i];
-      const otherEnd = editDrag.end === 'p0' ? 'p1' : 'p0';
-      const origin = L[otherEnd];
-      let np = snapIsoDir(origin, x, y, 12);
-      if(Math.hypot(np[0]-origin[0], np[1]-origin[1]) < 8) np = [origin[0] + (np[0]-origin[0])*0 + 0.001, origin[1]];
-      L[editDrag.end] = np;
-      draw();
-    } else if(editDrag.mode === 'draw'){
-      let end = snapIsoDir(editDrag.start, x, y, 180);
-      S.previewLine = [editDrag.start, end];
-      editDrag.moved = Math.hypot(end[0]-editDrag.start[0], end[1]-editDrag.start[1]) > 8;
-      draw();
+      return;
     }
+    // hover cursor hint
+    if(S.tool === 'draw') cv.style.cursor = 'crosshair';
+    else if(S.tool) cv.style.cursor = 'copy';
+    else if(hitSymbolAt(x, y) >= 0 || hitEndpointAt(x, y) || hitLineAt(x, y, 10) >= 0) cv.style.cursor = 'pointer';
+    else cv.style.cursor = 'default';
   });
-  function finishPointerDrag(e){
-    if(!editDrag || S.view !== 'edit') return;
-    const d = editDrag; editDrag = null;
-    if(d.mode === 'draw'){
-      S.previewLine = null;
-      if(d.moved && S.previewLine === null){
-        // compute end again from event position
-        const [x, y] = canvasPoint(e);
-        const end = snapIsoDir(d.start, x, y, 180);
-        if(Math.hypot(end[0]-d.start[0], end[1]-d.start[1]) > 8){
-          S.edit.lines.push({ p0:[d.start[0], d.start[1]], p1:[end[0], end[1]] });
-          S.sel = { type:'line', index: S.edit.lines.length - 1 };
-          updateStats(); toast('已新增線段');
-        }
-      }
-      draw(); return;
-    }
-    if(d.mode === 'sym'){
-      toast('符號已移動');
-    }
+  cv.addEventListener('pointerup', e => {
+    if(!editDrag) return;
+    editDrag = null;
     updateStats(); draw();
-  }
-  cv.addEventListener('pointerup', finishPointerDrag);
+  });
   cv.addEventListener('pointercancel', () => { editDrag = null; S.previewLine = null; draw(); });
+  cv.addEventListener('contextmenu', e => {
+    if(S.view !== 'edit' || !S.edit || !S.hasImage) return;
+    e.preventDefault();
+    if(S.tool === 'draw' || S.drawStart){ S.tool = null; S.drawStart = null; S.previewLine = null; updatePaletteSelection(); draw(); }
+    else { S.sel = null; draw(); }
+  });
 
   // double-click deletes a symbol
   cv.addEventListener('dblclick', e => {
     if(S.view !== 'edit' || !S.edit) return;
-    const [x, y] = canvasPoint(e);
+    const [x, y] = toCanvas(e);
     const idx = hitSymbolAt(x, y);
     if(idx >= 0) removeSym(idx);
   });
-  // Delete/Backspace removes selected line or symbol; Esc cancels tool/selection
+
+  // keyboard shortcuts: L (line), Delete, Esc, Enter, Ctrl+Z / Ctrl+Y
   window.addEventListener('keydown', e => {
-    if(S.view !== 'edit' || !S.edit || !S.hasImage) return;
-    if(e.key === 'Escape'){ S.tool = null; S.sel = null; S.previewLine = null; updatePaletteSelection(); draw(); return; }
-    if((e.key === 'Delete' || e.key === 'Backspace') && S.sel){
+    const tag = (e.target && e.target.tagName || '').toLowerCase();
+    if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if(!S.hasImage) return;
+    const key = e.key;
+    if((e.ctrlKey || e.metaKey) && key.toLowerCase() === 'z'){
+      if(S.view === 'edit'){ e.preventDefault(); if(e.shiftKey) redoEdit(); else undoEdit(); }
+      return;
+    }
+    if((e.ctrlKey || e.metaKey) && key.toLowerCase() === 'y'){
+      if(S.view === 'edit'){ e.preventDefault(); redoEdit(); }
+      return;
+    }
+    if(S.view !== 'edit' || !S.edit) return;
+    if(key.toLowerCase() === 'l' && !e.ctrlKey && !e.metaKey && !e.altKey){
+      e.preventDefault(); toggleDrawTool(); return;
+    }
+    if(key === 'Escape'){
+      S.tool = null; S.drawStart = null; S.previewLine = null; S.sel = null;
+      updatePaletteSelection(); draw(); return;
+    }
+    if(key === 'Enter' && S.tool === 'draw'){
+      S.tool = null; S.drawStart = null; S.previewLine = null;
+      updatePaletteSelection(); draw(); return;
+    }
+    if((key === 'Delete' || key === 'Backspace') && S.sel){
+      e.preventDefault();
       if(S.sel.type === 'sym'){ removeSym(S.sel.index); return; }
       if(S.sel.type === 'line'){
+        pushUndo();
         const idx = S.sel.index;
         S.edit.lines.splice(idx, 1);
         const keep = [];
@@ -2312,16 +2396,17 @@ function init(){
           keep.push(sy);
         }
         S.edit.syms = keep;
-        S.sel = null; updateStats(); draw(); toast('已刪除線段'); e.preventDefault();
+        S.sel = null; updateStats(); draw(); toast('已刪除線段');
       }
     }
   });
+
   $('resetEditBtn').addEventListener('click', () => {
     if(!S.hasImage) return;
-    // rebuild from the original detection output stored at reprocess time
+    pushUndo();
     S.edit = { lines: S.segs.map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]]})), syms: (S.initSyms || []).map(d => ({fam:d.fam, host:d.host, t:d.t})) };
-    S.sel = null; S.tool = null; S.previewLine = null; updatePaletteSelection();
-    updateStats(); draw(); toast('已重設編輯');
+    S.sel = null; S.tool = null; S.drawStart = null; S.previewLine = null; updatePaletteSelection();
+    updateStats(); draw(); toast('已重設編輯（可按復原回到重設前）');
   });
 }
 
