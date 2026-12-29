@@ -297,15 +297,15 @@
         <!-- editor toolbar: symbol buttons + CAD-like line tool + undo/redo -->
         <div id="editorBar" hidden>
           <div class="editor-tools">
-            <button type="button" class="tool-btn" draggable="true" data-sym="150" title="3/4&quot; 斜向 A 型（管軸 150°）"><canvas width="78" height="48"></canvas><span>3/4" A<br><small>150°</small></span></button>
-            <button type="button" class="tool-btn" draggable="true" data-sym="30" title="3/4&quot; 斜向 B 型（管軸 30°）"><canvas width="78" height="48"></canvas><span>3/4" B<br><small>30°</small></span></button>
-            <button type="button" class="tool-btn" draggable="true" data-sym="90" title="2-1/2&quot; 垂直左型"><canvas width="78" height="48"></canvas><span>垂直左<br><small>2-1/2"</small></span></button>
-            <button type="button" class="tool-btn" draggable="true" data-sym="90m" title="2-1/2&quot; 垂直右型"><canvas width="78" height="48"></canvas><span>垂直右<br><small>2-1/2"</small></span></button>
+            <button type="button" class="tool-btn" data-sym="150" title="3/4&quot; 斜向 A 型（管軸 150°）"><canvas width="78" height="48"></canvas><span>3/4" A<br><small>150°</small></span></button>
+            <button type="button" class="tool-btn" data-sym="30" title="3/4&quot; 斜向 B 型（管軸 30°）"><canvas width="78" height="48"></canvas><span>3/4" B<br><small>30°</small></span></button>
+            <button type="button" class="tool-btn" data-sym="90" title="2-1/2&quot; 垂直左型"><canvas width="78" height="48"></canvas><span>垂直左<br><small>2-1/2"</small></span></button>
+            <button type="button" class="tool-btn" data-sym="90m" title="2-1/2&quot; 垂直右型"><canvas width="78" height="48"></canvas><span>垂直右<br><small>2-1/2"</small></span></button>
             <span class="tool-sep"></span>
-            <button type="button" class="tool-btn" draggable="true" data-sym="triangle" title="三角形方向符號（依管線方向自動面向；選取後按 F 可反向）"><canvas width="78" height="48"></canvas><span>三角形<br><small>方向符號</small></span></button>
-            <button type="button" class="tool-btn" draggable="true" data-sym="box" title="長方形內兩條斜線符號（依管線軸向自動面向；選取後按 F 翻面）"><canvas width="78" height="48"></canvas><span>方框斜線<br><small>止回閥類</small></span></button>
-            <button type="button" class="tool-btn" draggable="true" data-sym="gaugeKg" title="圓圈＋小棒＋kg 壓力表"><canvas width="78" height="48"></canvas><span>kg 表<br><small>壓力表</small></span></button>
-            <button type="button" class="tool-btn" draggable="true" data-sym="gaugeC" title="圓圈＋小棒＋℃ 溫度表"><canvas width="78" height="48"></canvas><span>℃ 表<br><small>溫度表</small></span></button>
+            <button type="button" class="tool-btn" data-sym="triangle" title="三角形方向符號（依管線方向自動面向；選取後按 F 可反向）"><canvas width="78" height="48"></canvas><span>三角形<br><small>方向符號</small></span></button>
+            <button type="button" class="tool-btn" data-sym="box" title="長方形內兩條斜線符號（依管線軸向自動面向；選取後按 F 翻面）"><canvas width="78" height="48"></canvas><span>方框斜線<br><small>止回閥類</small></span></button>
+            <button type="button" class="tool-btn" data-sym="gaugeKg" title="圓圈＋小棒＋kg 壓力表"><canvas width="78" height="48"></canvas><span>kg 表<br><small>壓力表</small></span></button>
+            <button type="button" class="tool-btn" data-sym="gaugeC" title="圓圈＋小棒＋℃ 溫度表"><canvas width="78" height="48"></canvas><span>℃ 表<br><small>溫度表</small></span></button>
             <span class="tool-sep"></span>
             <button type="button" class="tool-btn" id="drawLineTool" data-tool="draw" title="畫線（快捷鍵 L）：點起點→點終點，可連續畫；Esc/右鍵結束"><span class="plus">＋</span><span>畫線 <kbd>L</kbd><br><small>點起點→終點</small></span></button>
             <span class="tool-sep"></span>
@@ -313,10 +313,10 @@
             <button type="button" class="tool-btn small" id="redoBtn" title="重做 (Ctrl+Y)">↷ 重做</button>
             <button type="button" class="tool-btn small" id="resetEditBtn" title="回到原始辨識結果">重設</button>
             <span class="tool-sep"></span>
-            <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
-            <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2（顏色待補；目前預設 ACI 5 藍色）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
+            <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
+            <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>符號</b>可移動（雙擊刪除）；選取後按 <kbd>Delete</kbd> 刪除；<kbd>L</kbd> 畫線、<kbd>F</kbd> 翻轉選取符號面向、<kbd>Esc</kbd> 取消；<kbd>Ctrl+Z</kbd> 復原。</p>
+          <p class="editor-hint">編輯模式：點下方圖示再點線段放置（不用拖拉）；拖曳<b>線段端點／線段中間</b>可移動線段（端點沿原角度伸縮）；拖曳<b>符號</b>可移動（雙擊刪除）；選取線段後按<b>線色</b>可改色；<kbd>L</kbd> 畫線、<kbd>F</kbd> 翻轉符號、<kbd>Delete</kbd> 刪除、<kbd>Ctrl+Z</kbd> 復原。</p>
         </div>
       </div>
     </section>
@@ -1462,6 +1462,52 @@ function detectValveSymbols(segs, keep, T, srcW, srcH, outW, outH){
   return { segs: segs, defs: defs };
 }
 
+function mergeIsoPieces(segs){
+  // merge fragmented / slightly-wobbly pieces that are actually the same isometric line
+  let list = segs.map(x => ({ p0:[x.p0[0], x.p0[1]], p1:[x.p1[0], x.p1[1]], len:x.len }));
+  let changed = true, guard = 0;
+  while(changed && guard++ < 300){
+    changed = false;
+    list.sort((a,b) => b.len - a.len);
+    for(let i=0;i<list.length && !changed;i++){
+      const s1 = list[i]; const f1 = lineFrame(s1);
+      for(let j=i+1;j<list.length;j++){
+        const s2 = list[j]; const f2 = lineFrame(s2);
+        const dot = Math.abs(f1.ux*f2.ux + f1.uy*f2.uy);
+        const ang = Math.acos(Math.min(1, dot)) * 180 / Math.PI;
+        if(ang > 18) continue;
+        const off = Math.max(
+          Math.abs((s2.p0[0]-s1.p0[0])*f1.nx + (s2.p0[1]-s1.p0[1])*f1.ny),
+          Math.abs((s2.p1[0]-s1.p0[0])*f1.nx + (s2.p1[1]-s1.p0[1])*f1.ny),
+          Math.abs((s1.p0[0]-s2.p0[0])*f2.nx + (s1.p0[1]-s2.p0[1])*f2.ny),
+          Math.abs((s1.p1[0]-s2.p0[0])*f2.nx + (s1.p1[1]-s2.p0[1])*f2.ny)
+        );
+        if(off > 9) continue;
+        const ta = (s2.p0[0]-s1.p0[0])*f1.ux + (s2.p0[1]-s1.p0[1])*f1.uy;
+        const tb = (s2.p1[0]-s1.p0[0])*f1.ux + (s2.p1[1]-s1.p0[1])*f1.uy;
+        const t2min = Math.min(ta, tb), t2max = Math.max(ta, tb);
+        const gap = Math.max(t2min - f1.len, -t2max);
+        const overlap = Math.min(f1.len, t2max) - Math.max(0, t2min);
+        const minLen = Math.min(f1.len, f2.len);
+        if(!(gap <= 32 || overlap > 0.35*minLen)) continue;
+        const pts = [s1.p0, s1.p1, s2.p0, s2.p1];
+        const fit = fitLine(pts); if(!fit) continue;
+        if(fit.res > Math.max(9, 0.04 * fit.len)) continue;
+        const mid = [(fit.p0[0]+fit.p1[0])/2, (fit.p0[1]+fit.p1[1])/2];
+        const angD = Math.atan2(fit.p1[1]-fit.p0[1], fit.p1[0]-fit.p0[0]) * 180 / Math.PI;
+        const target = 30 + 60 * Math.round((angD - 30) / 60);
+        const th = target * Math.PI / 180;
+        let ux = Math.cos(th), uy = Math.sin(th);
+        if(ux*(fit.p1[0]-fit.p0[0]) + uy*(fit.p1[1]-fit.p0[1]) < 0){ ux = -ux; uy = -uy; }
+        const L = fit.len;
+        list[i] = { p0:[mid[0]-ux*L/2, mid[1]-uy*L/2], p1:[mid[0]+ux*L/2, mid[1]+uy*L/2], len:L };
+        list.splice(j, 1);
+        changed = true; break;
+      }
+    }
+  }
+  return list;
+}
 function rectifyIsometric(segs, W, H, opt, keep){
   const fit = fitIsoTransform(segs, W, H, opt);
   const T = fit.T;
@@ -1510,12 +1556,12 @@ function rectifyIsometric(segs, W, H, opt, keep){
     s.p1 = [mx + ux*L/2, my + uy*L/2];
     s.len = L;
   }
-  const finalSegs = rect.filter(s => s.len > 1).map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
-  let symRes = {segs: finalSegs, defs: []};
-  if(keep && finalSegs.length) symRes = detectValveSymbols(finalSegs, keep, T, W, H, fit.W2, fit.H2);
+  let finalList = rect.filter(s => s.len > 1).map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
+  finalList = mergeIsoPieces(finalList);
+  // no automatic symbol detection any more: users place valve/gauge symbols manually in the editor
   return {
-    segs: symRes.segs,
-    symDefs: symRes.defs || [],
+    segs: finalList,
+    symDefs: [],
     W: fit.W2, H: fit.H2, transform: T,
     phase: fit.phase, deltaDeg: fit.deltaDeg
   };
@@ -1702,6 +1748,27 @@ function placeSymbolOnLine(fam, near){
   updateStats(); draw();
   return true;
 }
+function alignSymbolT(hostIdx, fam, t){
+  // align same symbol type across parallel neighbouring lines: keep the same station along the line
+  if(!S.edit || isGaugeType(fam)) return t;
+  const lines = S.edit.lines; const HL = lines[hostIdx]; if(!HL) return t;
+  const hf = lineFrame(HL);
+  let bestT = null, bestD = 1e9;
+  for(let j=0;j<lines.length;j++){
+    if(j === hostIdx) continue;
+    const L = lines[j]; const f = lineFrame(L);
+    if(Math.abs(hf.ux*f.ux + hf.uy*f.uy) < Math.cos(2.5*Math.PI/180)) continue;
+    for(const sy of S.edit.syms){
+      if(sy.host !== j || String(sy.fam) !== String(fam) || isGaugeType(sy.fam)) continue;
+      const c = symCenter(sy); if(!c) continue;
+      const tOnHost = (c.x - HL.p0[0])*hf.ux + (c.y - HL.p0[1])*hf.uy;
+      if(tOnHost < 4 || tOnHost > hf.len - 4) continue;
+      const d = Math.abs(tOnHost - t);
+      if(d < bestD){ bestD = d; bestT = tOnHost; }
+    }
+  }
+  return bestT !== null ? bestT : t;
+}
 function handleEditorDrop(payload, x, y){
   if(!S.edit) return false;
   const fam = payload.startsWith('sym:') ? payload.slice(4) : payload;
@@ -1717,11 +1784,12 @@ function handleEditorDrop(payload, x, y){
     return true;
   }
   const near = findNearestLine(x, y, 60);
-  if(!near){ toast('請把圖案拖到線段附近'); return false; }
+  if(!near){ toast('請把圖案放到線段附近'); return false; }
   pushUndo();
-  S.edit.syms.push({ fam: String(fam), host: near.i, t: near.t });
+  const alignedT = alignSymbolT(near.i, fam, near.t);
+  S.edit.syms.push({ fam: String(fam), host: near.i, t: alignedT });
   S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-  toast('已把閥門符號吸附到線上（缺口與線端自動調整）');
+  toast(alignedT !== near.t ? '已吸附符號並對齊平行線上的同符號位置' : '已把符號吸附到線上（缺口與線端自動調整）');
   updateStats(); draw();
   return true;
 }
@@ -2143,7 +2211,7 @@ function draw(){
     }
     // CAD-like line preview
     if(S.previewLine){
-      const pc = (S.drawColor === 2 ? LINE_COLORS[2].css : LINE_COLORS[1].css);
+      const pc = LINE_COLORS[1].css;
       ctx.setLineDash([10,6]);
       ctx.strokeStyle = pc; ctx.lineWidth = lw + 2;
       ctx.beginPath(); ctx.moveTo(S.previewLine[0][0], S.previewLine[0][1]); ctx.lineTo(S.previewLine[1][0], S.previewLine[1][1]); ctx.stroke();
@@ -2450,10 +2518,6 @@ function init(){
     return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height];
   }
   document.querySelectorAll('#editorBar .tool-btn[data-sym]').forEach(el => {
-    el.addEventListener('dragstart', e => {
-      e.dataTransfer.setData('text/plain', 'sym:' + el.dataset.sym);
-      e.dataTransfer.effectAllowed = 'copy';
-    });
     el.addEventListener('click', () => {
       S.tool = (S.tool === el.dataset.sym) ? null : el.dataset.sym;
       S.drawStart = null; S.previewLine = null;
@@ -2472,20 +2536,19 @@ function init(){
   $('redoBtn').addEventListener('click', redoEdit);
 
   window.updateColorButtons = function(){
-    const c = S.drawColor || 1;
-    document.querySelectorAll('#editorBar .color-btn').forEach(btn => btn.classList.toggle('selected', Number(btn.dataset.color) === c));
+    const selCol = (S.sel && S.sel.type === 'line' && S.edit && S.edit.lines[S.sel.index]) ? (S.edit.lines[S.sel.index].color || 1) : null;
+    document.querySelectorAll('#editorBar .color-btn').forEach(btn => btn.classList.toggle('selected', selCol !== null && Number(btn.dataset.color) === selCol));
   };
   document.querySelectorAll('#editorBar .color-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const col = Number(btn.dataset.color);
       const name = col === 2 ? '藍色' : '咖啡色';
-      S.drawColor = col;
       if(S.sel && S.sel.type === 'line' && S.edit && S.edit.lines[S.sel.index]){
         pushUndo();
         S.edit.lines[S.sel.index].color = col;
-        toast('已把選取線段改成' + name + '，之後新畫的線也用' + name);
+        toast('已把選取線段改成' + name);
       } else {
-        toast('目前線色：' + name + '（新畫的線段會使用這個顏色；選取線段後按顏色可改色）');
+        toast('請先選取要改色的線段（可畫完再選線段按顏色）');
       }
       updateColorButtons();
       updateStats();
@@ -2493,17 +2556,6 @@ function init(){
     });
   });
   updateColorButtons();
-
-  cv.addEventListener('dragover', e => {
-    if(S.view === 'edit' && S.hasImage){ e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
-  });
-  cv.addEventListener('drop', e => {
-    if(S.view !== 'edit' || !S.hasImage) return;
-    e.preventDefault(); e.stopPropagation();
-    const payload = e.dataTransfer.getData('text/plain'); if(!payload) return;
-    const [x, y] = toCanvas(e);
-    handleEditorDrop(payload, x, y);
-  });
 
   cv.addEventListener('pointerdown', e => {
     if(S.view !== 'edit' || !S.edit || !S.hasImage) return;
@@ -2524,8 +2576,10 @@ function init(){
         const near = findNearestLine(x, y, 60);
         if(near){
           pushUndo();
-          S.edit.syms.push({ fam: S.tool, host: near.i, t: near.t });
+          const alignedT = alignSymbolT(near.i, S.tool, near.t);
+          S.edit.syms.push({ fam: S.tool, host: near.i, t: alignedT });
           S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+          if(alignedT !== near.t) toast('已放置符號，並對齊平行線上的同符號位置');
           updateStats(); draw();
         } else toast('請點在線段附近');
       }
@@ -2549,7 +2603,7 @@ function init(){
       const len = Math.hypot(end[0]-S.drawStart[0], end[1]-S.drawStart[1]);
       if(len >= 8){
         pushUndo();
-        S.edit.lines.push({ p0:[S.drawStart[0], S.drawStart[1]], p1:[end[0], end[1]], color: S.drawColor || 1 });
+        S.edit.lines.push({ p0:[S.drawStart[0], S.drawStart[1]], p1:[end[0], end[1]], color: 1 });
         S.sel = { type:'line', index: S.edit.lines.length - 1 };
         S.drawStart = end; S.previewLine = [end, end];
         updateStats(); draw(); toast('已新增線段（可繼續點下一段；Esc 或右鍵結束）');
@@ -2574,7 +2628,7 @@ function init(){
       let ddx = L0[ep.end][0] - L0[otherK][0], ddy = L0[ep.end][1] - L0[otherK][1];
       const dlen = Math.hypot(ddx, ddy) || 1;
       editDrag = { mode:'endpoint', i: ep.i, end: ep.end, dir:[ddx/dlen, ddy/dlen] };
-      cv.setPointerCapture(e.pointerId); draw(); return;
+      cv.setPointerCapture(e.pointerId); updateColorButtons(); draw(); return;
     }
     // 5) drag whole line
     const li = hitLineAt(x, y, 10);
@@ -2582,7 +2636,7 @@ function init(){
       pushUndo();
       S.sel = { type:'line', index: li };
       editDrag = { mode:'line', i: li, start:[x, y], orig:{ p0:[S.edit.lines[li].p0[0], S.edit.lines[li].p0[1]], p1:[S.edit.lines[li].p1[0], S.edit.lines[li].p1[1]] } };
-      cv.setPointerCapture(e.pointerId); draw(); return;
+      cv.setPointerCapture(e.pointerId); updateColorButtons(); draw(); return;
     }
     S.sel = null; draw();
   });
@@ -2650,6 +2704,7 @@ function init(){
     if(S.snapMark){ S.snapMark = null; draw(); }
     if(!editDrag) return;
     editDrag = null;
+    if(typeof updateColorButtons === 'function') updateColorButtons();
     updateStats(); draw();
   });
   cv.addEventListener('pointercancel', () => { editDrag = null; S.previewLine = null; S.snapMark = null; draw(); });
