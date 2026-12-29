@@ -192,20 +192,21 @@
   .text-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(194,71,31,.12)}
 
   #editorBar{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
-  .editor-tools{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+  .editor-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
   .tool-btn{
-    display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);
-    padding:6px 10px;font-family:inherit;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;user-select:none;line-height:1.25;
+    display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);
+    padding:3px 6px;font-family:inherit;font-size:11.5px;font-weight:700;color:var(--ink);cursor:pointer;user-select:none;line-height:1.15;
     transition:border-color .15s,background .15s,box-shadow .15s;
   }
   .tool-btn:hover{border-color:var(--accent);background:var(--accent-soft)}
-  .tool-btn canvas{display:block;flex:0 0 auto}
-  .tool-btn small{font-weight:500;font-size:11px;color:var(--muted)}
-  .tool-btn .plus{font-size:18px;color:var(--accent);font-weight:800;line-height:1}
-  .tool-btn.selected{border-color:#1f6feb;background:#e8f1ff;box-shadow:0 0 0 3px rgba(31,111,235,.18)}
-  .tool-btn.small{padding:9px 12px;font-size:12.5px}
+  .tool-btn canvas{display:block;flex:0 0 auto;border-radius:4px}
+  .tool-btn small{font-weight:500;font-size:9.5px;color:var(--muted)}
+  .tool-btn .plus{font-size:15px;color:var(--accent);font-weight:800;line-height:1}
+  .tool-btn.selected{border-color:#1f6feb;background:#e8f1ff;box-shadow:0 0 0 2px rgba(31,111,235,.18)}
+  .tool-btn.small{padding:5px 8px;font-size:11px}
   .tool-btn:disabled{opacity:.4;cursor:not-allowed}
-  .tool-sep{width:1px;background:var(--line);margin:2px 4px}
+  .tool-sep{width:1px;background:var(--line);margin:1px 3px;align-self:stretch}
+  .place-label{font-size:10.5px;color:var(--muted);font-weight:600;margin-left:6px}
   .tool-btn .swatch{display:inline-block;width:11px;height:11px;border-radius:3px;border:1px solid rgba(0,0,0,.25);flex:0 0 auto}
   .editor-hint{margin:10px 2px 0;font-size:12px;color:var(--muted);line-height:1.6}
   kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fff;color:var(--ink)}
@@ -297,15 +298,13 @@
         <!-- editor toolbar: symbol buttons + CAD-like line tool + undo/redo -->
         <div id="editorBar" hidden>
           <div class="editor-tools">
-            <button type="button" class="tool-btn" data-sym="150" title="3/4&quot; 斜向 A 型（管軸 150°）"><canvas width="78" height="48"></canvas><span>3/4" A<br><small>150°</small></span></button>
-            <button type="button" class="tool-btn" data-sym="30" title="3/4&quot; 斜向 B 型（管軸 30°）"><canvas width="78" height="48"></canvas><span>3/4" B<br><small>30°</small></span></button>
-            <button type="button" class="tool-btn" data-sym="90" title="2-1/2&quot; 垂直左型"><canvas width="78" height="48"></canvas><span>垂直左<br><small>2-1/2"</small></span></button>
-            <button type="button" class="tool-btn" data-sym="90m" title="2-1/2&quot; 垂直右型"><canvas width="78" height="48"></canvas><span>垂直右<br><small>2-1/2"</small></span></button>
-            <span class="tool-sep"></span>
-            <button type="button" class="tool-btn" data-sym="triangle" title="三角形方向符號（依管線方向自動面向；選取後按 F 可反向）"><canvas width="78" height="48"></canvas><span>三角形<br><small>方向符號</small></span></button>
-            <button type="button" class="tool-btn" data-sym="box" title="長方形內兩條斜線符號（依管線軸向自動面向；選取後按 F 翻面）"><canvas width="78" height="48"></canvas><span>方框斜線<br><small>止回閥類</small></span></button>
-            <button type="button" class="tool-btn" data-sym="gaugeKg" title="圓圈＋小棒＋kg 壓力表"><canvas width="78" height="48"></canvas><span>kg 表<br><small>壓力表</small></span></button>
-            <button type="button" class="tool-btn" data-sym="gaugeC" title="圓圈＋小棒＋℃ 溫度表"><canvas width="78" height="48"></canvas><span>℃ 表<br><small>溫度表</small></span></button>
+            <button type="button" class="tool-btn" data-sym="150" title="3/4&quot; 斜向 A 型（管軸 150°）"><canvas width="46" height="30"></canvas><span>3/4" A<br><small>150°</small></span></button>
+            <button type="button" class="tool-btn" data-sym="30" title="3/4&quot; 斜向 B 型（管軸 30°）"><canvas width="46" height="30"></canvas><span>3/4" B<br><small>30°</small></span></button>
+            <button type="button" class="tool-btn" data-sym="90" title="2-1/2&quot; 垂直左型"><canvas width="46" height="30"></canvas><span>垂直左<br><small>2-1/2"</small></span></button>
+            <button type="button" class="tool-btn" data-sym="90m" title="2-1/2&quot; 垂直右型"><canvas width="46" height="30"></canvas><span>垂直右<br><small>2-1/2"</small></span></button>
+            <span class="place-label">放置</span>
+            <button type="button" class="tool-btn small place-btn selected" id="placeCenterBtn" data-place="center" title="放置位置：閥門放在線段中間（同一組平行線會自動對齊）">置中</button>
+            <button type="button" class="tool-btn small place-btn" id="placeEndBtn" data-place="end" title="放置位置：閥門放在線段尾端（線不會凸出）">線尾端</button>
             <span class="tool-sep"></span>
             <button type="button" class="tool-btn" id="drawLineTool" data-tool="draw" title="畫線（快捷鍵 L）：點起點→點終點，可連續畫；Esc/右鍵結束"><span class="plus">＋</span><span>畫線 <kbd>L</kbd><br><small>點起點→終點</small></span></button>
             <span class="tool-sep"></span>
@@ -314,13 +313,10 @@
             <button type="button" class="tool-btn small" id="resetEditBtn" title="回到原始辨識結果">重設</button>
             <button type="button" class="tool-btn small" id="extendBtn" title="延伸選取線段（快捷鍵 E）：沿原角度自動延伸到碰到的相交線">延伸 ⤢</button>
             <span class="tool-sep"></span>
-            <button type="button" class="tool-btn small place-btn selected" id="placeCenterBtn" data-place="center" title="放置位置：符號放在線段中間（吸附點）">置中</button>
-            <button type="button" class="tool-btn small place-btn" id="placeEndBtn" data-place="end" title="放置位置：符號放在線段尾端">線尾端</button>
-            <span class="tool-sep"></span>
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：點下方圖示再點線段放置（不用拖拉）；拖曳<b>線段端點／線段中間</b>可移動線段（端點沿原角度伸縮）；拖曳<b>符號</b>可移動（雙擊刪除）；選取線段後按<b>線色</b>可改色；<kbd>L</kbd> 畫線、<kbd>E</kbd> 延伸選取線段、<kbd>F</kbd> 翻轉符號、<kbd>Delete</kbd> 刪除、<kbd>Ctrl+Z</kbd> 復原；放置位置可選「置中／線尾端」。</p>
+          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；選取線段後按<b>線色</b>可改色；<kbd>L</kbd> 畫線、<kbd>E</kbd> 延伸選取線段、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除、<kbd>Ctrl+Z</kbd> 復原。</p>
         </div>
       </div>
     </section>
@@ -1887,7 +1883,7 @@ const EXTRA_SYMBOLS = {
     mode: 'fixed'
   }
 };
-function isSymbolType(t){ return !!VALVE_TEMPLATES[t] || !!EXTRA_SYMBOLS[t]; }
+function isSymbolType(t){ return !!VALVE_TEMPLATES[t]; }
 function symbolPrimitives(sy, cx, cy, hostAngleDeg, flip){
   // returns mm templates rotated appropriately (screen coords, relative to centre)
   const t = String(sy.fam);
@@ -2486,7 +2482,7 @@ function init(){
       let xs = [], ys = [];
       for(const ln of tpl.lines) for(const q of ln){ xs.push(q[0]); ys.push(q[1]); }
       const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
-      const sc = Math.min((cw - 16) / (maxx - minx), (ch - 8) / (maxy - miny));
+      const sc = Math.min((cw - 8) / (maxx - minx), (ch - 5) / (maxy - miny));
       const cx0 = (minx + maxx) / 2, cy0 = (miny + maxy) / 2;
       const px = (x, y) => [cw/2 + (x - cx0)*sc, ch/2 + (y - cy0)*sc];
       ctx2.strokeStyle = ORANGE; ctx2.lineWidth = 1.8; ctx2.lineCap = 'round';
@@ -2541,7 +2537,7 @@ function init(){
       S.tool = (S.tool === el.dataset.sym) ? null : el.dataset.sym;
       S.drawStart = null; S.previewLine = null;
       updatePaletteSelection(); draw();
-      if(S.tool) toast('請在畫布上點一條線段放置所選符號');
+      if(S.tool) toast('請在畫布上點線段放置閥門（' + (S.placeMode === 'end' ? '線尾端' : '置中') + '）');
     });
   });
   function toggleDrawTool(){
