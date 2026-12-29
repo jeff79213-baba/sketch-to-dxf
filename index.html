@@ -317,7 +317,7 @@
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置，位置照你點的（不會強制對齊；可連續放置，<kbd>Esc</kbd> 或再點圖示結束）；<b>交叉線放閥</b>：先用 <kbd>L</kbd> 畫一條橫跨平行線的交叉線，再點閥門圖示並點那條交叉線，所有交叉點就會各放一個同款閥門（點在交叉點附近也會精準吸附到交叉點）；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線（右鍵／<kbd>Esc</kbd> 結束後，按<kbd>空白鍵</kbd>或右鍵可繼續）、<kbd>E</kbd> 延伸（按了再點線段靠近要延伸的端點，前方沒線就不延伸）、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
+          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置，位置照你點的（不會強制對齊；可連續放置，<kbd>Esc</kbd> 或再點圖示結束）；<b>交叉線放閥</b>：先用 <kbd>L</kbd> 畫一條橫跨平行線的交叉線，再點閥門圖示並點那條交叉線，所有交叉點就會各放一個同款閥門（點在交叉點附近也會精準吸附到交叉點）；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線（右鍵／<kbd>Esc</kbd> 結束後，按<kbd>空白鍵</kbd>或右鍵可繼續）、<kbd>E</kbd> 延伸（按了再點線段靠近要延伸的端點，前方沒線就不延伸）、<kbd>C</kbd> 倒角相接（點兩條線：沒接到的接到交點；交叉的線會保留你點的那一段並修剪成轉角）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
         </div>
       </div>
     </section>
@@ -1715,9 +1715,11 @@ function symT(sy, L, f){
   return sy.t;
 }
 function symCenterOffset(sy){
-  // end-placed valves attach by their connecting end AT the line endpoint, the valve body sits OUTSIDE the line
-  if(sy.end === 'p1') return SYM_HALF_PX;
-  if(sy.end === 'p0') return -SYM_HALF_PX;
+  // end-placed valves are LOCKED to the line endpoint with the same visual spacing as a mid-line valve:
+  // the pipe stops GAP_HALF_PX before the valve centre (valve sits just outside the line end),
+  // so the line + valve stretch/move together when the endpoint is dragged or extended.
+  if(sy.end === 'p1') return GAP_HALF_PX;
+  if(sy.end === 'p0') return -GAP_HALF_PX;
   return 0;
 }
 function symCenter(sy){
@@ -2757,10 +2759,10 @@ function init(){
   }
   $('extendBtn').addEventListener('click', toggleExtendTool);
   function toggleChamferTool(){
-    if(S.tool === 'chamfer'){ S.tool = null; S.chamferFirst = null; S.sel = null; }
-    else { S.tool = 'chamfer'; S.sel = null; S.chamferFirst = null; S.drawStart = null; S.previewLine = null; }
+    if(S.tool === 'chamfer'){ S.tool = null; S.chamferFirst = null; S.chamferFirstPt = null; S.sel = null; }
+    else { S.tool = 'chamfer'; S.sel = null; S.chamferFirst = null; S.chamferFirstPt = null; S.drawStart = null; S.previewLine = null; }
     updatePaletteSelection(); updateColorButtons(); draw();
-    if(S.tool === 'chamfer') toast('倒角相接：點第一條線，再點第二條線（自動延伸到交點相接；Esc 結束）');
+    if(S.tool === 'chamfer') toast('倒角相接：點第一條線，再點第二條線（沒接到的線會接到交點；交叉的線會依你點的那一段保留並修剪成轉角；Esc 結束）');
   }
   function chamferClick(x, y){
     if(!S.edit) return;
@@ -2768,7 +2770,7 @@ function init(){
     if(li < 0){ const near = findNearestLine(x, y, 14); if(near) li = near.i; }
     if(li < 0){ toast('請點選線段'); return; }
     if(S.chamferFirst === null || S.chamferFirst === undefined){
-      S.chamferFirst = li;
+      S.chamferFirst = li; S.chamferFirstPt = [x, y];
       draw();
       toast('倒角：已選第一條線，請點第二條線');
       return;
@@ -2776,26 +2778,41 @@ function init(){
     const i = S.chamferFirst, j = li;
     if(i === j){ toast('請點另一條線'); return; }
     const A = S.edit.lines[i], B = S.edit.lines[j];
-    if(!A || !B){ S.chamferFirst = null; draw(); return; }
+    const cA = S.chamferFirstPt || [(A ? A.p0[0] : x), (A ? A.p0[1] : y)], cB = [x, y];
+    if(!A || !B){ S.chamferFirst = null; S.chamferFirstPt = null; draw(); return; }
     const fa = lineFrame(A), fb = lineFrame(B);
     const det = fa.ux*fb.uy - fa.uy*fb.ux;
-    if(Math.abs(det) < 0.02){ toast('兩條線平行，無法倒角相接'); S.chamferFirst = null; draw(); return; }
+    if(Math.abs(det) < 0.02){ toast('兩條線平行，無法倒角相接'); S.chamferFirst = null; S.chamferFirstPt = null; draw(); return; }
     const wx = B.p0[0]-A.p0[0], wy = B.p0[1]-A.p0[1];
     const t = (wx*fb.uy - wy*fb.ux) / det;
     const P = [A.p0[0] + fa.ux*t, A.p0[1] + fa.uy*t];
-    // decide for each line which endpoint should move to the intersection (skip if it already passes through P)
+    // For each line:
+    //  - if P is OUTSIDE the segment -> move the nearer endpoint to P (connect two non-touching lines)
+    //  - if P is INSIDE the segment (lines CROSS) -> keep the arm where the user clicked, trim the other endpoint to P
+    //  - if an endpoint already touches P -> nothing to do for that line
     const changes = [];
-    for(const [L, f] of [[A, fa], [B, fb]]){
+    let trimmed = false, recovered = false, tooFar = false;
+    for(const [L, f, c] of [[A, fa, cA], [B, fb, cB]]){
       const d0 = Math.hypot(L.p0[0]-P[0], L.p0[1]-P[1]);
       const d1 = Math.hypot(L.p1[0]-P[0], L.p1[1]-P[1]);
+      if(Math.min(d0, d1) < 0.5) continue;                  // already touches P
       const tp = (P[0]-L.p0[0])*f.ux + (P[1]-L.p0[1])*f.uy;
-      if(tp > 0.5 && tp < f.len - 0.5) continue;  // P already on the line
+      if(tp > 0.5 && tp < f.len - 0.5){
+        // crossing line: keep the clicked side
+        const tc = (c[0]-L.p0[0])*f.ux + (c[1]-L.p0[1])*f.uy;
+        let keepP0 = tc < tp;
+        if(Math.abs(tc - tp) < 1.5) keepP0 = tp > f.len/2;  // clicked right on P: keep the longer arm
+        changes.push({ L, end: keepP0 ? 'p1' : 'p0' });
+        trimmed = true;
+        continue;
+      }
       const nearD = Math.min(d0, d1);
-      if(nearD > 600){ toast('兩線交點太遠，無法倒角相接（請確認線段方向）'); S.chamferFirst = null; draw(); return; }
-      if(nearD < 0.5) continue;                    // already touches P
+      if(nearD > 600){ tooFar = true; break; }
       changes.push({ L, end: d0 <= d1 ? 'p0' : 'p1' });
+      recovered = true;
     }
-    S.chamferFirst = null;
+    S.chamferFirst = null; S.chamferFirstPt = null;
+    if(tooFar){ toast('兩線交點太遠，無法倒角相接（請確認線段方向）'); draw(); return; }
     if(!changes.length){ toast('兩條線已經相接，不需要倒角'); draw(); return; }
     pushUndo();
     const prevA = { p0:[A.p0[0], A.p0[1]], p1:[A.p1[0], A.p1[1]] };
@@ -2806,7 +2823,9 @@ function init(){
     S.sel = null;
     S.snapMark = { p: P, type: 'line' };
     updateStats(); draw();
-    toast('已倒角相接（兩線已接到交點；可繼續點下一個轉角，Esc 結束）');
+    toast(trimmed && recovered ? '已倒角相接（未接線延伸到交點、交叉線已修剪成轉角；可繼續點，Esc 結束）'
+        : trimmed ? '已倒角相接（交叉線已依你點的段落修剪成轉角；可繼續點，Esc 結束）'
+        : '已倒角相接（兩線已接到交點；可繼續點下一個轉角，Esc 結束）');
   }
   $('chamferBtn').addEventListener('click', toggleChamferTool);
 
