@@ -317,7 +317,7 @@
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置（可連續放置，<kbd>Esc</kbd> 或再點圖示結束）；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線、<kbd>E</kbd> 延伸選取線段、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
+          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置（可連續放置，<kbd>Esc</kbd> 或再點圖示結束）；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線（右鍵／<kbd>Esc</kbd> 結束後，按<kbd>空白鍵</kbd>或右鍵可繼續）、<kbd>E</kbd> 延伸選取線段、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
         </div>
       </div>
     </section>
@@ -455,7 +455,7 @@ const S = {
   isoInfo:null,
   symbols:{lines:[], ellipses:[]},
   edit:null,
-  sel:null, tool:null, previewLine:null, snapMark:null, drawColor:1, placeMode:'center', chamferFirst:null
+  sel:null, tool:null, lastCmd:null, previewLine:null, snapMark:null, drawColor:1, placeMode:'center', chamferFirst:null
 };
 
 /* ============================================================
@@ -2555,11 +2555,20 @@ function init(){
       if(S.tool) toast('請在畫布上點線段放置閥門（' + (S.placeMode === 'end' ? '線尾端' : '置中') + '，可連續放置；Esc 或再點圖示結束）');
     });
   });
-  function toggleDrawTool(){
-    if(S.tool === 'draw'){ S.tool = null; S.drawStart = null; S.previewLine = null; }
-    else { S.tool = 'draw'; S.sel = null; S.drawStart = null; S.previewLine = null; }
+  function startDrawTool(){
+    S.tool = 'draw'; S.lastCmd = 'draw';
+    S.sel = null; S.drawStart = null; S.previewLine = null; S.chamferFirst = null;
     updatePaletteSelection(); draw();
-    if(S.tool === 'draw') toast('畫線模式：點起點 → 點終點（可連續畫；Esc 或右鍵結束）');
+    toast('畫線模式：點起點 → 點終點（可連續畫；右鍵／Esc 結束，再按空白鍵或右鍵可繼續）');
+  }
+  function endDrawTool(silent){
+    S.tool = null; S.drawStart = null; S.previewLine = null; S.lastCmd = 'draw';
+    updatePaletteSelection(); draw();
+    if(!silent) toast('已結束畫線（按空白鍵或右鍵可繼續畫線）');
+  }
+  function toggleDrawTool(){
+    if(S.tool === 'draw') endDrawTool();
+    else startDrawTool();
   }
   $('drawLineTool').addEventListener('click', toggleDrawTool);
   $('undoBtn').addEventListener('click', undoEdit);
@@ -2838,7 +2847,9 @@ function init(){
   cv.addEventListener('contextmenu', e => {
     if(S.view !== 'edit' || !S.edit || !S.hasImage) return;
     e.preventDefault();
-    if(S.tool === 'draw' || S.drawStart){ S.tool = null; S.drawStart = null; S.previewLine = null; updatePaletteSelection(); draw(); }
+    if(S.tool === 'draw' || S.drawStart){ endDrawTool(); }
+    else if(S.tool){ S.tool = null; S.chamferFirst = null; S.drawStart = null; S.previewLine = null; updatePaletteSelection(); draw(); }
+    else if(S.lastCmd === 'draw'){ startDrawTool(); }   // CAD-like: right-click repeats / continues the line command
     else { S.sel = null; draw(); }
   });
 
@@ -2883,12 +2894,17 @@ function init(){
       return;
     }
     if(key === 'Escape'){
+      if(S.tool === 'draw' || S.drawStart) S.lastCmd = 'draw';
       S.tool = null; S.drawStart = null; S.previewLine = null; S.sel = null; S.snapMark = null; S.chamferFirst = null;
       updatePaletteSelection(); draw(); return;
     }
     if(key === 'Enter' && S.tool === 'draw'){
-      S.tool = null; S.drawStart = null; S.previewLine = null;
-      updatePaletteSelection(); draw(); return;
+      endDrawTool(); return;
+    }
+    if(e.code === 'Space' || key === ' '){
+      // CAD-like: Space repeats / continues the line command after it was ended (or ends the current chain)
+      if(S.tool === 'draw'){ e.preventDefault(); endDrawTool(); return; }
+      if(!S.tool && S.lastCmd === 'draw'){ e.preventDefault(); startDrawTool(); return; }
     }
     if((key === 'Delete' || key === 'Backspace') && S.sel){
       e.preventDefault();
