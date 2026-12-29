@@ -312,11 +312,15 @@
             <button type="button" class="tool-btn small" id="undoBtn" title="復原 (Ctrl+Z)">↶ 復原</button>
             <button type="button" class="tool-btn small" id="redoBtn" title="重做 (Ctrl+Y)">↷ 重做</button>
             <button type="button" class="tool-btn small" id="resetEditBtn" title="回到原始辨識結果">重設</button>
+            <button type="button" class="tool-btn small" id="extendBtn" title="延伸選取線段（快捷鍵 E）：沿原角度自動延伸到碰到的相交線">延伸 ⤢</button>
+            <span class="tool-sep"></span>
+            <button type="button" class="tool-btn small place-btn selected" id="placeCenterBtn" data-place="center" title="放置位置：符號放在線段中間（吸附點）">置中</button>
+            <button type="button" class="tool-btn small place-btn" id="placeEndBtn" data-place="end" title="放置位置：符號放在線段尾端">線尾端</button>
             <span class="tool-sep"></span>
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：點下方圖示再點線段放置（不用拖拉）；拖曳<b>線段端點／線段中間</b>可移動線段（端點沿原角度伸縮）；拖曳<b>符號</b>可移動（雙擊刪除）；選取線段後按<b>線色</b>可改色；<kbd>L</kbd> 畫線、<kbd>F</kbd> 翻轉符號、<kbd>Delete</kbd> 刪除、<kbd>Ctrl+Z</kbd> 復原。</p>
+          <p class="editor-hint">編輯模式：點下方圖示再點線段放置（不用拖拉）；拖曳<b>線段端點／線段中間</b>可移動線段（端點沿原角度伸縮）；拖曳<b>符號</b>可移動（雙擊刪除）；選取線段後按<b>線色</b>可改色；<kbd>L</kbd> 畫線、<kbd>E</kbd> 延伸選取線段、<kbd>F</kbd> 翻轉符號、<kbd>Delete</kbd> 刪除、<kbd>Ctrl+Z</kbd> 復原；放置位置可選「置中／線尾端」。</p>
         </div>
       </div>
     </section>
@@ -454,7 +458,7 @@ const S = {
   isoInfo:null,
   symbols:{lines:[], ellipses:[]},
   edit:null,
-  sel:null, tool:null, previewLine:null, snapMark:null, drawColor:1
+  sel:null, tool:null, previewLine:null, snapMark:null, drawColor:1, placeMode:'center'
 };
 
 /* ============================================================
@@ -1698,6 +1702,11 @@ function gaugePrimitives(sy){
   const tangle = -30 + rot * 180 / Math.PI;
   return { lines, center, major, ratio:0.8728, texts:[{text:txt.text, x:tpos[0], y:tpos[1], angle:tangle}], anchor:anchorP };
 }
+function symT(sy, L, f){
+  if(sy.end === 'p0') return 0;
+  if(sy.end === 'p1') return f.len;
+  return sy.t;
+}
 function symCenter(sy){
   const L = S.edit && S.edit.lines ? S.edit.lines[sy.host] : null;
   if(!L) return null;
@@ -1706,7 +1715,8 @@ function symCenter(sy){
     const g = gaugePrimitives(sy);
     return g ? { x:g.center[0], y:g.center[1], f, L } : null;
   }
-  return {x: L.p0[0] + f.ux*sy.t, y: L.p0[1] + f.uy*sy.t, f, L};
+  const tEff = symT(sy, L, f);
+  return {x: L.p0[0] + f.ux*tEff, y: L.p0[1] + f.uy*tEff, f, L};
 }
 function applyParallelSpacing(hostIdx){
   const lines = S.edit.lines;
@@ -1748,7 +1758,7 @@ function placeSymbolOnLine(fam, near){
   updateStats(); draw();
   return true;
 }
-function alignSymbolT(hostIdx, fam, t){
+function alignSymbolT(hostIdx, fam, t, excludeSymIdx){
   // align same symbol type across parallel neighbouring lines: keep the same station along the line
   if(!S.edit || isGaugeType(fam)) return t;
   const lines = S.edit.lines; const HL = lines[hostIdx]; if(!HL) return t;
@@ -1758,40 +1768,44 @@ function alignSymbolT(hostIdx, fam, t){
     if(j === hostIdx) continue;
     const L = lines[j]; const f = lineFrame(L);
     if(Math.abs(hf.ux*f.ux + hf.uy*f.uy) < Math.cos(2.5*Math.PI/180)) continue;
-    for(const sy of S.edit.syms){
-      if(sy.host !== j || String(sy.fam) !== String(fam) || isGaugeType(sy.fam)) continue;
+    for(let k=0;k<S.edit.syms.length;k++){
+      if(k === excludeSymIdx) continue;
+      const sy = S.edit.syms[k];
+      if(sy.host !== j || String(sy.fam) !== String(fam) || isGaugeType(sy.fam) || sy.end) continue;
       const c = symCenter(sy); if(!c) continue;
       const tOnHost = (c.x - HL.p0[0])*hf.ux + (c.y - HL.p0[1])*hf.uy;
-      if(tOnHost < 4 || tOnHost > hf.len - 4) continue;
       const d = Math.abs(tOnHost - t);
       if(d < bestD){ bestD = d; bestT = tOnHost; }
     }
   }
   return bestT !== null ? bestT : t;
 }
-function handleEditorDrop(payload, x, y){
-  if(!S.edit) return false;
-  const fam = payload.startsWith('sym:') ? payload.slice(4) : payload;
-  if(!isSymbolType(fam)) return false;
-  if(isGaugeType(fam)){
+function placeSymbolSmart(fam, x, y){
+  if(!S.edit || !isSymbolType(fam)) { toast('無效的符號'); return false; }
+  if(isGaugeType(fam) || S.placeMode === 'end'){
     const ep = findNearestEndpoint(x, y, 90);
-    if(!ep){ toast('請把表頭放到線段端點附近'); return false; }
+    if(!ep){ toast(isGaugeType(fam) ? '請把表頭放到線段端點附近' : '請點線段端點附近（線尾端模式）'); return false; }
     pushUndo();
-    S.edit.syms.push({ fam: String(fam), host: ep.i, end: ep.end });
+    S.edit.syms.push({ fam:String(fam), host:ep.i, end:ep.end });
     S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-    toast('表頭已對到線段端點（管線不會凸出）');
+    toast(isGaugeType(fam) ? '表頭已對到線段端點（管線不會凸出）' : '符號已放到線段尾端');
     updateStats(); draw();
     return true;
   }
-  const near = findNearestLine(x, y, 60);
-  if(!near){ toast('請把圖案放到線段附近'); return false; }
+  const near = findNearestLine(x, y, 70);
+  if(!near){ toast('請點線段附近'); return false; }
   pushUndo();
   const alignedT = alignSymbolT(near.i, fam, near.t);
-  S.edit.syms.push({ fam: String(fam), host: near.i, t: alignedT });
+  S.edit.syms.push({ fam:String(fam), host:near.i, t:alignedT });
   S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-  toast(alignedT !== near.t ? '已吸附符號並對齊平行線上的同符號位置' : '已把符號吸附到線上（缺口與線端自動調整）');
+  toast(alignedT !== near.t ? '已放置符號，並對齊平行線上的同符號位置' : '已把符號吸附到線上（缺口與線端自動調整）');
   updateStats(); draw();
   return true;
+}
+function handleEditorDrop(payload, x, y){
+  if(!S.edit) return false;
+  const fam = payload.startsWith('sym:') ? payload.slice(4) : payload;
+  return placeSymbolSmart(fam, x, y);
 }
 function hitSymbolAt(x, y){
   if(!S.edit) return -1;
@@ -1985,10 +1999,13 @@ function computeEditGeometry(){
     for(const sy of syms){
       if(sy.host !== i) continue;
       if(isGaugeType(sy.fam)) continue;   // gauges sit at the line end (no gap / no extension)
+      const tE = symT(sy, L, f);
       const ext = SYM_HALF_PX + SYM_END_MARGIN_PX;
-      tStart = Math.min(tStart, sy.t - ext);
-      tEnd = Math.max(tEnd, sy.t + ext);
-      cuts.push([sy.t - GAP_HALF_PX, sy.t + GAP_HALF_PX]);
+      if(!sy.end){   // end-placed symbols sit right on the line end: never extend past the endpoint
+        tStart = Math.min(tStart, tE - ext);
+        tEnd = Math.max(tEnd, tE + ext);
+      }
+      cuts.push([tE - GAP_HALF_PX, tE + GAP_HALF_PX]);
     }
     cuts.sort((a,b) => a[0] - b[0]);
     const merged = [];
@@ -2026,7 +2043,8 @@ function computeEditGeometry(){
       continue;
     }
     const f = lineFrame(L);
-    const cx = L.p0[0] + f.ux*sy.t, cy = L.p0[1] + f.uy*sy.t;
+    const tEff = symT(sy, L, f);
+    const cx = L.p0[0] + f.ux*tEff, cy = L.p0[1] + f.uy*tEff;
     const hostAngle = Math.atan2(f.uy, f.ux) * 180 / Math.PI;
     const prim = symbolPrimitives(sy, cx, cy, hostAngle, !!sy.flip);
     if(!prim) continue;
@@ -2280,7 +2298,8 @@ async function reprocess(){
     syms: (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }))
   };
   S.initSyms = (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }));
-  S.sel = null; S.tool = null; S.previewLine = null; S.drawStart = null; S.snapMark = null; S.drawColor = 1;
+  S.sel = null; S.tool = null; S.previewLine = null; S.drawStart = null; S.snapMark = null; S.drawColor = 1; S.placeMode = 'center';
+  if(typeof updatePlaceButtons === 'function') updatePlaceButtons();
   undoStack = []; redoStack = [];
   if(typeof updatePaletteSelection === 'function') updatePaletteSelection();
   if(typeof updateEditorBar === 'function') updateEditorBar();
@@ -2534,6 +2553,50 @@ function init(){
   $('drawLineTool').addEventListener('click', toggleDrawTool);
   $('undoBtn').addEventListener('click', undoEdit);
   $('redoBtn').addEventListener('click', redoEdit);
+  window.updatePlaceButtons = function(){
+    document.querySelectorAll('#editorBar .place-btn').forEach(b => b.classList.toggle('selected', b.dataset.place === (S.placeMode || 'center')));
+  };
+  document.querySelectorAll('#editorBar .place-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      S.placeMode = btn.dataset.place;
+      updatePlaceButtons();
+      toast(S.placeMode === 'end' ? '放置模式：線尾端（點線段端點附近）' : '放置模式：置中（點線段中間位置，平行線會自動對齊）');
+    });
+  });
+  updatePlaceButtons();
+  function extendSelectedLine(){
+    if(!S.edit || !S.sel || S.sel.type !== 'line' || !S.edit.lines[S.sel.index]){
+      toast('請先選取要延伸的線段'); return;
+    }
+    const i = S.sel.index; const L = S.edit.lines[i]; const f = lineFrame(L);
+    let best = null;
+    for(const endKey of ['p1','p0']){
+      const other = L[endKey === 'p1' ? 'p0' : 'p1'];
+      const endP = L[endKey];
+      const ux = endKey === 'p1' ? f.ux : -f.ux;
+      const uy = endKey === 'p1' ? f.uy : -f.uy;
+      for(let j=0;j<S.edit.lines.length;j++){
+        if(j === i) continue;
+        const T = S.edit.lines[j]; const g = lineFrame(T);
+        const det = ux*g.uy - uy*g.ux;
+        if(Math.abs(det) < 1e-6) continue;
+        const wx = T.p0[0] - endP[0], wy = T.p0[1] - endP[1];
+        const t = (wx*g.uy - wy*g.ux) / det;
+        const s2 = (wx*uy - wy*ux) / det;
+        if(t > 2 && s2 >= -0.5 && s2 <= g.len + 0.5){
+          if(!best || t < best.t) best = { t, endKey, p:[endP[0] + ux*t, endP[1] + uy*t] };
+        }
+      }
+    }
+    if(!best){ toast('沿線段方向沒有碰到可相接的線'); return; }
+    pushUndo();
+    L[best.endKey] = [best.p[0], best.p[1]];
+    S.snapMark = { p: best.p, type:'line' };
+    updateStats(); draw();
+    toast('已延伸到相交線');
+    setTimeout(() => { if(S.snapMark && S.snapMark.p === best.p){ S.snapMark = null; draw(); } }, 900);
+  }
+  $('extendBtn').addEventListener('click', extendSelectedLine);
 
   window.updateColorButtons = function(){
     const selCol = (S.sel && S.sel.type === 'line' && S.edit && S.edit.lines[S.sel.index]) ? (S.edit.lines[S.sel.index].color || 1) : null;
@@ -2564,25 +2627,7 @@ function init(){
 
     // 1) armed symbol tool: click on a line to place
     if(S.tool && S.tool !== 'draw'){
-      if(isGaugeType(S.tool)){
-        const ep = findNearestEndpoint(x, y, 90);
-        if(ep){
-          pushUndo();
-          S.edit.syms.push({ fam: S.tool, host: ep.i, end: ep.end });
-          S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-          updateStats(); draw();
-        } else toast('請點在線段端點附近');
-      } else {
-        const near = findNearestLine(x, y, 60);
-        if(near){
-          pushUndo();
-          const alignedT = alignSymbolT(near.i, S.tool, near.t);
-          S.edit.syms.push({ fam: S.tool, host: near.i, t: alignedT });
-          S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-          if(alignedT !== near.t) toast('已放置符號，並對齊平行線上的同符號位置');
-          updateStats(); draw();
-        } else toast('請點在線段附近');
-      }
+      placeSymbolSmart(S.tool, x, y);
       S.tool = null; updatePaletteSelection();
       return;
     }
@@ -2615,6 +2660,11 @@ function init(){
     if(syIdx >= 0){
       pushUndo();
       S.sel = { type:'sym', index: syIdx };
+      const sy0 = S.edit.syms[syIdx];
+      if(sy0 && sy0.end && !isGaugeType(sy0.fam)){
+        const L0 = S.edit.lines[sy0.host];
+        if(L0){ const f0 = lineFrame(L0); sy0.t = symT(sy0, L0, f0); delete sy0.end; }
+      }
       editDrag = { mode:'sym', index: syIdx };
       cv.setPointerCapture(e.pointerId); draw(); return;
     }
@@ -2658,8 +2708,14 @@ function init(){
           const ep = findNearestEndpoint(x, y, 110);
           if(ep){ sy.host = ep.i; sy.end = ep.end; draw(); }
         } else {
-          const near = findNearestLine(x, y, 80);
-          if(near){ sy.host = near.i; sy.t = near.t; draw(); }
+          const ep = findNearestEndpoint(x, y, 16);
+          if(ep){
+            const L2 = S.edit.lines[ep.i];
+            if(L2){ const f2 = lineFrame(L2); sy.host = ep.i; sy.end = ep.end; sy.t = ep.end === 'p0' ? 0 : f2.len; draw(); }
+          } else {
+            const near = findNearestLine(x, y, 80);
+            if(near){ delete sy.end; sy.host = near.i; sy.t = near.t; draw(); }
+          }
         }
       } else if(editDrag.mode === 'line'){
         const dx = x - editDrag.start[0], dy = y - editDrag.start[1];
@@ -2703,7 +2759,14 @@ function init(){
   cv.addEventListener('pointerup', e => {
     if(S.snapMark){ S.snapMark = null; draw(); }
     if(!editDrag) return;
-    editDrag = null;
+    const d = editDrag; editDrag = null;
+    if(d.mode === 'sym' && S.edit && S.edit.syms[d.index]){
+      const sy = S.edit.syms[d.index];
+      if(!isGaugeType(sy.fam) && !sy.end){
+        const alT = alignSymbolT(sy.host, sy.fam, sy.t, d.index);
+        if(alT !== sy.t) sy.t = alT;
+      }
+    }
     if(typeof updateColorButtons === 'function') updateColorButtons();
     updateStats(); draw();
   });
@@ -2740,6 +2803,9 @@ function init(){
     if(S.view !== 'edit' || !S.edit) return;
     if(key.toLowerCase() === 'l' && !e.ctrlKey && !e.metaKey && !e.altKey){
       e.preventDefault(); toggleDrawTool(); return;
+    }
+    if(key.toLowerCase() === 'e' && !e.ctrlKey && !e.metaKey && !e.altKey){
+      e.preventDefault(); extendSelectedLine(); return;
     }
     if(key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && S.sel && S.sel.type === 'sym' && S.edit.syms[S.sel.index]){
       e.preventDefault();
@@ -2795,6 +2861,7 @@ window.__sketchDebug = {
       ms:S.lastMs, busy:S.busy, view:S.view, hasImage:S.hasImage,
       iso: $('chkIso').checked, isoInfo: S.isoInfo,
       symbols: {lines: g.symLines, ellipses: g.symEllipses},
+      geom: g.segments,
       edit: S.edit ? { lines: S.edit.lines, syms: S.edit.syms } : null,
       tool: S.tool, sel: S.sel,
       geoCounts: { segs: g.segments.length, syms: g.symEllipses.length },
