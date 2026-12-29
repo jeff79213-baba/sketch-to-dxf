@@ -298,24 +298,20 @@
 
       <section class="panel card" id="editPanel">
         <div class="panel-title">編輯工具</div>
-        <p class="help" style="margin:0 0 10px">切到「編輯」模式後，把下方圖案或尺寸拖到畫布上的線段附近，程式會自動吸附、留缺口、延長管線。雙擊畫布上的符號（含預抓結果）或尺寸文字可刪除。</p>
+        <p class="help" style="margin:0 0 10px">切到「編輯」模式後：<b>線段</b>可拖曳端點或整條移動，<b>符號</b>可拖曳移動；也可點選下方圖示再點線段放置，「新增線段」可從線段端點繼續畫。雙擊符號或選取後按 Delete 可刪除。</p>
         <div class="palette" id="valvePalette">
           <div class="palette-item" draggable="true" data-sym="150"><canvas class="pal-icon" width="78" height="48"></canvas><span>3/4" 斜向 A 型<br><small>管軸 150°（左斜）</small></span></div>
           <div class="palette-item" draggable="true" data-sym="30"><canvas class="pal-icon" width="78" height="48"></canvas><span>3/4" 斜向 B 型<br><small>管軸 30°（右斜）</small></span></div>
           <div class="palette-item" draggable="true" data-sym="90"><canvas class="pal-icon" width="78" height="48"></canvas><span>2-1/2" 垂直左型<br><small>垂直管（左面向）</small></span></div>
           <div class="palette-item" draggable="true" data-sym="90m"><canvas class="pal-icon" width="78" height="48"></canvas><span>2-1/2" 垂直右型<br><small>垂直管（右面向）</small></span></div>
+          <div class="palette-item tool-item" id="drawLineTool" data-tool="draw"><span>＋ 新增線段<br><small>從線段端點沿方向繼續畫</small></span></div>
         </div>
-        <div class="field" style="margin-top:14px">
-          <label for="txtDim" style="display:block;margin-bottom:6px">尺寸數字（自行輸入）</label>
-          <input type="text" id="txtDim" class="text-input" placeholder="例：1880" inputmode="decimal">
-          <div class="palette-item dim-drag" draggable="true" id="dimDrag" style="margin-top:8px">拖放尺寸文字到線旁</div>
-        </div>
-        <div id="autoSymBox" style="margin-top:12px" hidden>
-          <label style="display:block;margin-bottom:6px">預抓符號（辨識失敗可刪除）</label>
+        <div id="autoSymBox" style="margin-top:14px" hidden>
+          <label style="display:block;margin-bottom:6px">符號清單（可拖曳移動／刪除）</label>
           <div id="autoSymList" class="auto-sym-list"></div>
         </div>
-        <button type="button" class="btn btn-soft" id="resetEditBtn" style="width:100%;margin-top:10px">清除新增／重設編輯</button>
-        <p class="help" style="margin-top:10px">自動比例：符號沿管軸 275.16 mm、缺口半長 103.75 mm、線端留 40 mm；文字高 200 mm（比照範例比例）、離線 40 mm、線端再留 30 mm；相鄰平行管線自動拉到 400 mm。</p>
+        <button type="button" class="btn btn-soft" id="resetEditBtn" style="width:100%;margin-top:12px">重設編輯（回到原始辨識結果）</button>
+        <p class="help" style="margin-top:10px">自動比例：符號沿管軸 275.16 mm（範本尺寸）、缺口半長 103.75 mm、線端留 40 mm；相鄰平行管線放置符號時自動排成 400 mm。尺寸標註功能已移除。</p>
       </section>
 
       <section class="panel card">
@@ -425,7 +421,8 @@ const S = {
   outCanvas:null,
   isoInfo:null,
   symbols:{lines:[], ellipses:[]},
-  edit:null
+  edit:null,
+  sel:null, tool:null, previewLine:null
 };
 
 /* ============================================================
@@ -1099,7 +1096,7 @@ function detectLines(ratio, W, H, opt){
   const rawOut = best.rawOut;
   // 3) isometric-plane angle correction (30 / 90 / 150 axes)
   if(opt.iso && rawOut.length) return rectifyIsometric(rawOut, W, H, opt, best.keep);
-  return {segs:rawOut, W, H, transform:null, symbols:{lines:[], ellipses:[]}};
+  return {segs:rawOut, W, H, transform:null, symDefs:[]};
 }
 
 /* ============================================================
@@ -1427,57 +1424,10 @@ function detectValveSymbols(segs, keep, T, srcW, srcH, outW, outH){
     if(syms.every(o => Math.hypot(o.cx - c.cx, o.cy - c.cy) > 36)) syms.push(c);
   }
 
-  // build clean reference symbols and trim host lines around them
-  const symLines = [], symElls = [];
-  for(const c of syms){
-    const tpl = VALVE_TEMPLATES[c.fam];
-    if(!tpl) continue;
-    const sc = PX_PER_MM;        // template real size (mm) -> canvas px, never scaled to hand mark
-    for(const ln of tpl.lines){
-      symLines.push({
-        p0: [c.cx + ln[0][0]*sc, c.cy + ln[0][1]*sc],
-        p1: [c.cx + ln[1][0]*sc, c.cy + ln[1][1]*sc]
-      });
-    }
-    for(const el of tpl.ellipses){
-      symElls.push({center: [c.cx, c.cy], major: [el.mx*sc, el.my*sc], ratio: el.ratio});
-    }
-  }
-  const outSegs = [];
-  for(let si = 0; si < segs.length; si++){
-    const s = segs[si];
-    const cuts = [];
-    for(const c of syms){
-      if(c.si !== si) continue;
-      const half = GAP_HALF_PX;
-      cuts.push([c.tc - half, c.tc + half]);
-    }
-    cuts.sort((a, b) => a[0] - b[0]);
-    const merged = [];
-    for(const cv of cuts){
-      if(merged.length && cv[0] <= merged[merged.length-1][1]) merged[merged.length-1][1] = Math.max(merged[merged.length-1][1], cv[1]);
-      else merged.push([cv[0], cv[1]]);
-    }
-    const ux = (s.p1[0]-s.p0[0])/s.len, uy = (s.p1[1]-s.p0[1])/s.len;
-    let cur = 0;
-    const pieces = [];
-    for(const cv of merged){
-      const a = Math.max(0, cv[0]), b = Math.min(s.len, cv[1]);
-      if(a > cur) pieces.push([cur, a]);
-      cur = Math.max(cur, b);
-    }
-    if(cur < s.len) pieces.push([cur, s.len]);
-    for(const pc of pieces){
-      const L = pc[1] - pc[0];
-      if(L < 8) continue;
-      outSegs.push({
-        p0: [s.p0[0] + ux*pc[0], s.p0[1] + uy*pc[0]],
-        p1: [s.p0[0] + ux*pc[1], s.p0[1] + uy*pc[1]],
-        len: L
-      });
-    }
-  }
-  return {segs: outSegs, lines: symLines, ellipses: symElls};
+  // return symbol definitions only; the editor layer trims gaps & draws template-size symbols
+  const defs = [];
+  for(const c of syms) defs.push({ fam: String(c.fam), host: c.si, t: c.tc });
+  return { segs: segs, defs: defs };
 }
 
 function rectifyIsometric(segs, W, H, opt, keep){
@@ -1529,11 +1479,11 @@ function rectifyIsometric(segs, W, H, opt, keep){
     s.len = L;
   }
   const finalSegs = rect.filter(s => s.len > 1).map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
-  let symRes = {segs: finalSegs, lines: [], ellipses: []};
+  let symRes = {segs: finalSegs, defs: []};
   if(keep && finalSegs.length) symRes = detectValveSymbols(finalSegs, keep, T, W, H, fit.W2, fit.H2);
   return {
     segs: symRes.segs,
-    symbols: {lines: symRes.lines, ellipses: symRes.ellipses},
+    symDefs: symRes.defs || [],
     W: fit.W2, H: fit.H2, transform: T,
     phase: fit.phase, deltaDeg: fit.deltaDeg
   };
@@ -1579,7 +1529,6 @@ function lineFrame(L){
   const len = Math.hypot(dx, dy) || 1e-6;
   return { ux: dx/len, uy: dy/len, len, nx: -dy/len, ny: dx/len, ang: Math.atan2(dy, dx) };
 }
-function textWidthPx(text){ return Math.max(1, String(text).length) * TEXT_H_PX * 0.62; }
 function nearestPointOnLine(L, x, y){
   const f = lineFrame(L);
   let t = (x - L.p0[0])*f.ux + (y - L.p0[1])*f.uy;
@@ -1596,17 +1545,11 @@ function findNearestLine(x, y, maxDist){
   }
   return best;
 }
-function famForHost(symType, hostLine){
-  if(VALVE_TEMPLATES[symType]) return symType;   // explicit palette orientation (150 / 30 / 90 / 90m)
-  const f = lineFrame(hostLine);
-  let a = Math.atan2(f.uy, f.ux) * 180 / Math.PI;
-  a = ((a % 180) + 180) % 180;
-  let best = 90, bd = 999;
-  for(const t of [30, 90, 150]){
-    const d = Math.min(Math.abs(a - t), 180 - Math.abs(a - t));
-    if(d < bd){ bd = d; best = t; }
-  }
-  return String(best);
+function symCenter(sy){
+  const L = S.edit && S.edit.lines ? S.edit.lines[sy.host] : null;
+  if(!L) return null;
+  const f = lineFrame(L);
+  return {x: L.p0[0] + f.ux*sy.t, y: L.p0[1] + f.uy*sy.t, f, L};
 }
 function applyParallelSpacing(hostIdx){
   const lines = S.edit.lines;
@@ -1641,34 +1584,80 @@ function applyParallelSpacing(hostIdx){
   }
   return true;
 }
-function handleEditorDrop(payload, x, y){
-  if(!S.edit) return false;
-  const isText = payload.startsWith('text:');
-  const near = findNearestLine(x, y, isText ? 80 : 60);
-  if(!near){ toast(isText ? '請把尺寸拖到線段附近' : '請把圖案拖到線段附近'); return false; }
-  if(isText){
-    const text = payload.slice(5).trim();
-    if(!text){ toast('請先輸入尺寸數字'); return false; }
-    const side = ((x - near.px)*near.f.nx + (y - near.py)*near.f.ny) >= 0 ? 1 : -1;
-    S.edit.texts.push({ text, host: near.i, t: near.t, side });
-    toast('已加入尺寸「' + text + '」，管線已自動延長');
-  } else {
-    const moved = applyParallelSpacing(near.i);
-    const fam = famForHost(payload, S.edit.lines[near.i]);
-    S.edit.syms.push({ fam, host: near.i, t: near.t });
-    if(moved) toast('已吸附閥門符號，相鄰平行管線已自動排成 400 mm 間距');
-    else toast('已把閥門符號吸附到線上（缺口與線端延伸已自動調整）');
-  }
-  updateStats();
-  draw();
+function placeSymbolOnLine(fam, near, respace){
+  if(!S.edit || !VALVE_TEMPLATES[fam]) return false;
+  let t = near.t;
+  if(respace) applyParallelSpacing(near.i);
+  // perpendicular translation by respacing leaves along-line parameter t unchanged
+  S.edit.syms.push({ fam: String(fam), host: near.i, t });
+  S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+  updateStats(); draw();
   return true;
 }
+function handleEditorDrop(payload, x, y){
+  if(!S.edit) return false;
+  const fam = payload.startsWith('sym:') ? payload.slice(4) : payload;
+  if(!VALVE_TEMPLATES[fam]) return false;
+  const near = findNearestLine(x, y, 60);
+  if(!near){ toast('請把圖案拖到線段附近'); return false; }
+  const moved = applyParallelSpacing(near.i);
+  // re-find after respacing (host line shifted perpendicular, t unchanged)
+  S.edit.syms.push({ fam: String(fam), host: near.i, t: near.t });
+  S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+  toast(moved ? '已吸附閥門符號，相鄰平行管線已自動排成 400 mm' : '已把閥門符號吸附到線上（缺口與線端延伸已自動調整）');
+  updateStats(); draw();
+  return true;
+}
+function hitSymbolAt(x, y){
+  if(!S.edit) return -1;
+  let best = -1, bd = 30;
+  for(let i=S.edit.syms.length-1;i>=0;i--){
+    const c = symCenter(S.edit.syms[i]); if(!c) continue;
+    const d = Math.hypot(c.x - x, c.y - y);
+    if(d < bd){ bd = d; best = i; }
+  }
+  return best;
+}
+function hitEndpointAt(x, y){
+  if(!S.edit) return null;
+  let best = null, bd = 14;
+  for(let i=0;i<S.edit.lines.length;i++){
+    const L = S.edit.lines[i];
+    for(const end of ['p0','p1']){
+      const p = L[end]; const d = Math.hypot(p[0]-x, p[1]-y);
+      if(d < bd){ bd = d; best = {i, end}; }
+    }
+  }
+  return best;
+}
+function hitLineAt(x, y, maxDist){
+  let best = -1, bd = maxDist;
+  if(!S.edit) return -1;
+  for(let i=0;i<S.edit.lines.length;i++){
+    const n = nearestPointOnLine(S.edit.lines[i], x, y);
+    if(n.dist < bd){ bd = n.dist; best = i; }
+  }
+  return best;
+}
+function snapIsoDir(origin, x, y, marginDeg){
+  const dx = x - origin[0], dy = y - origin[1];
+  const len = Math.hypot(dx, dy) || 1e-6;
+  let ang = Math.atan2(dy, dx) * 180 / Math.PI; ang = ((ang % 360) + 360) % 360;
+  let bestA = null, bestD = 1e9;
+  for(const base of [30, 90, 150, 210, 270, 330]){
+    let d = Math.abs(ang - base); if(d > 180) d = 360 - d;
+    if(d < bestD){ bestD = d; bestA = base; }
+  }
+  if(marginDeg >= 180 || bestD <= marginDeg){
+    const r = bestA * Math.PI / 180;
+    return [origin[0] + Math.cos(r)*len, origin[1] + Math.sin(r)*len];
+  }
+  return [x, y];
+}
 function computeEditGeometry(){
-  const es = (S.edit && S.edit.lines && S.edit.lines.length) ? S.edit : null;
-  const lines = es ? es.lines : (S.segs || []).map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]]}));
-  const syms = es ? es.syms : [];
-  const texts = es ? es.texts : [];
-  const outSegs = [], outTexts = [];
+  const es = (S.edit && S.edit.lines) ? S.edit : { lines: [], syms: [] };
+  const lines = es.lines, syms = es.syms;
+  const outSegs = [];
   for(let i=0;i<lines.length;i++){
     const L = lines[i]; const f = lineFrame(L);
     let tStart = 0, tEnd = f.len; const cuts = [];
@@ -1678,12 +1667,6 @@ function computeEditGeometry(){
       tStart = Math.min(tStart, sy.t - ext);
       tEnd = Math.max(tEnd, sy.t + ext);
       cuts.push([sy.t - GAP_HALF_PX, sy.t + GAP_HALF_PX]);
-    }
-    for(const tx of texts){
-      if(tx.host !== i) continue;
-      const hw = textWidthPx(tx.text) / 2;
-      tStart = Math.min(tStart, tx.t - hw - TEXT_END_MARGIN_PX);
-      tEnd = Math.max(tEnd, tx.t + hw + TEXT_END_MARGIN_PX);
     }
     cuts.sort((a,b) => a[0] - b[0]);
     const merged = [];
@@ -1707,33 +1690,22 @@ function computeEditGeometry(){
         len: p[1] - p[0]
       });
     }
-    for(const tx of texts){
-      if(tx.host !== i) continue;
-      const cx = L.p0[0] + f.ux*tx.t + f.nx*tx.side*TEXT_OFF_PX;
-      const cy = L.p0[1] + f.uy*tx.t + f.ny*tx.side*TEXT_OFF_PX;
-      let deg = f.ang * 180 / Math.PI;
-      if(deg > 90 || deg < -90) deg += (deg > 90 ? -180 : 180);
-      outTexts.push({ text: tx.text, x: cx, y: cy, angle: deg });
+  }
+  const symLines = [], symElls = [];
+  const tplSc = PX_PER_MM;
+  for(const sy of syms){
+    const L = lines[sy.host]; if(!L) continue;
+    const f = lineFrame(L);
+    const cx = L.p0[0] + f.ux*sy.t, cy = L.p0[1] + f.uy*sy.t;
+    const tpl = VALVE_TEMPLATES[sy.fam] || VALVE_TEMPLATES[90];
+    for(const ln of tpl.lines){
+      symLines.push({p0:[cx + ln[0][0]*tplSc, cy + ln[0][1]*tplSc], p1:[cx + ln[1][0]*tplSc, cy + ln[1][1]*tplSc]});
+    }
+    for(const el of tpl.ellipses){
+      symElls.push({center:[cx, cy], major:[el.mx*tplSc, el.my*tplSc], ratio:el.ratio});
     }
   }
-  const symLines = (S.symbols && S.symbols.lines ? S.symbols.lines.slice() : []);
-  const symElls = (S.symbols && S.symbols.ellipses ? S.symbols.ellipses.slice() : []);
-  if(es){
-    const tplSc = PX_PER_MM;
-    for(const sy of es.syms){
-      const L = lines[sy.host]; if(!L) continue;
-      const f = lineFrame(L);
-      const cx = L.p0[0] + f.ux*sy.t, cy = L.p0[1] + f.uy*sy.t;
-      const tpl = VALVE_TEMPLATES[sy.fam] || VALVE_TEMPLATES[90];
-      for(const ln of tpl.lines){
-        symLines.push({p0:[cx + ln[0][0]*tplSc, cy + ln[0][1]*tplSc], p1:[cx + ln[1][0]*tplSc, cy + ln[1][1]*tplSc]});
-      }
-      for(const el of tpl.ellipses){
-        symElls.push({center:[cx, cy], major:[el.mx*tplSc, el.my*tplSc], ratio:el.ratio});
-      }
-    }
-  }
-  return { segments: outSegs, symLines, symEllipses: symElls, texts: outTexts };
+  return { segments: outSegs, symLines, symEllipses: symElls, texts: [] };
 }
 
 /* ============================================================
@@ -1744,7 +1716,6 @@ function buildDXF(segs, W, H, symbols, texts){
   // ELLIPSE does not exist in R12 (caused "undefined group code" in CAD), so
   // every isometric ellipse is exported as short LINE chords on the symbol layer.
   const sym = symbols || {lines:[], ellipses:[]};
-  const txt = texts || [];
   const L = [];
   const add = (code, val) => { L.push(String(code)); L.push(String(val)); };
   const num = v => Number(v).toFixed(3);
@@ -1756,8 +1727,8 @@ function buildDXF(segs, W, H, symbols, texts){
   add(0,'ENDSEC');
 
   add(0,'SECTION'); add(2,'TABLES');
-  add(0,'TABLE'); add(2,'LAYER'); add(70,'4');
-  for(const [nm, col] of [['0','7'], ['SKETCH_LINES','30'], ['SKETCH_SYMBOLS','30'], ['SKETCH_TEXT','30']]){
+  add(0,'TABLE'); add(2,'LAYER'); add(70,'3');
+  for(const [nm, col] of [['0','7'], ['SKETCH_LINES','30'], ['SKETCH_SYMBOLS','30']]){
     add(0,'LAYER'); add(2,nm); add(70,'0'); add(62,col); add(6,'CONTINUOUS');
   }
   add(0,'ENDTAB');
@@ -1783,14 +1754,6 @@ function buildDXF(segs, W, H, symbols, texts){
       if(prev) line(prev, pt, 'SKETCH_SYMBOLS');
       prev = pt;
     }
-  }
-  for(let i=0;i<txt.length;i++){
-    const t = txt[i];
-    add(0,'TEXT'); add(8,'SKETCH_TEXT');
-    add(10, num(X(t.x))); add(20, num(Y(t.y))); add(30,'0.000');
-    add(40, num(TEXT_H_MM)); add(1, t.text);
-    let rot = -t.angle; while(rot < 0) rot += 360; while(rot >= 360) rot -= 360;
-    add(50, num(rot));
   }
   add(0,'ENDSEC');
   add(0,'EOF');
@@ -1862,13 +1825,36 @@ function draw(){
     }
     ctx.stroke();
   }
-  if(geo.texts.length){
-    ctx.fillStyle = mode === 'lines' ? '#ffd08a' : '#b46212';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = '600 ' + (TEXT_H_PX * 1.1).toFixed(1) + 'px "Segoe UI","Noto Sans TC",sans-serif';
-    for(const t of geo.texts){
-      ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(t.angle * Math.PI / 180);
-      ctx.fillText(t.text, 0, 0); ctx.restore();
+  if(mode === 'edit' && S.edit){
+    // endpoint handles for every editable base line
+    ctx.lineWidth = 1.6;
+    for(let i=0;i<S.edit.lines.length;i++){
+      const L = S.edit.lines[i];
+      const selected = S.sel && S.sel.type === 'line' && S.sel.index === i;
+      if(selected){
+        ctx.strokeStyle = 'rgba(31,111,235,0.65)'; ctx.lineWidth = lw + 6;
+        ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]); ctx.stroke();
+        ctx.lineWidth = 1.6;
+      }
+      for(const end of ['p0','p1']){
+        const p = L[end];
+        ctx.beginPath(); ctx.arc(p[0], p[1], selected ? 7 : 5, 0, Math.PI*2);
+        ctx.fillStyle = selected ? '#1f6feb' : '#fffdf8'; ctx.fill();
+        ctx.strokeStyle = '#c56a18'; ctx.stroke();
+      }
+    }
+    // selected symbol highlight
+    if(S.sel && S.sel.type === 'sym' && S.edit.syms[S.sel.index]){
+      const c = symCenter(S.edit.syms[S.sel.index]);
+      if(c){
+        ctx.beginPath(); ctx.arc(c.x, c.y, SYM_HALF_PX * 0.95, 0, Math.PI*2);
+        ctx.strokeStyle = 'rgba(31,111,235,0.8)'; ctx.lineWidth = 2; ctx.setLineDash([6,4]); ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+    // line-drawing preview
+    if(S.previewLine){
+      ctx.beginPath(); ctx.moveTo(S.previewLine[0][0], S.previewLine[0][1]); ctx.lineTo(S.previewLine[1][0], S.previewLine[1][1]);
+      ctx.strokeStyle = '#1f6feb'; ctx.lineWidth = lw; ctx.setLineDash([9,6]); ctx.stroke(); ctx.setLineDash([]);
     }
   }
 }
@@ -1917,8 +1903,14 @@ async function reprocess(){
   const ms = Math.round(performance.now() - t0);
   if(job !== S.job) return;
   S.segs = res.segs;
-  S.symbols = res.symbols || {lines:[], ellipses:[]};
-  S.edit = { lines: S.segs.map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]]})), syms: [], texts: [] };
+  S.symbols = {lines:[], ellipses:[]};
+  S.edit = {
+    lines: S.segs.map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]]})),
+    syms: (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }))
+  };
+  S.initSyms = (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }));
+  S.sel = null; S.tool = null; S.previewLine = null;
+  if(typeof updatePaletteSelection === 'function') updatePaletteSelection();
   S.outW = res.W; S.outH = res.H;
   S.isoInfo = res.transform ? {phase:res.phase, deltaDeg:res.deltaDeg, T:res.transform} : null;
   S.outCanvas = res.transform ? buildTransformedImage(S.src, res.transform, res.W, res.H) : S.src;
@@ -1928,68 +1920,32 @@ async function reprocess(){
   updateStats();
 }
 
-function healLineGapAtPoint(cx, cy){
-  // when a pre-detected symbol is deleted, merge the two collinear line pieces back around its old centre
-  if(!S.edit) return;
-  const lines = S.edit.lines;
-  for(let i=0;i<lines.length;i++){
-    const L1 = lines[i]; const f1 = lineFrame(L1);
-    for(let j=i+1;j<lines.length;j++){
-      const L2 = lines[j]; const f2 = lineFrame(L2);
-      if(Math.abs(f1.ux*f2.ux + f1.uy*f2.uy) < Math.cos(3*Math.PI/180)) continue;
-      // collinear? both endpoints of L2 near L1's infinite line
-      const d1 = Math.abs((L2.p0[0]-L1.p0[0])*f1.nx + (L2.p0[1]-L1.p0[1])*f1.ny);
-      const d2 = Math.abs((L2.p1[0]-L1.p0[0])*f1.nx + (L2.p1[1]-L1.p0[1])*f1.ny);
-      if(d1 > 4 || d2 > 4) continue;
-      const t = p => (p[0]-L1.p0[0])*f1.ux + (p[1]-L1.p0[1])*f1.uy;
-      const a0 = 0, a1 = f1.len;
-      const b0 = Math.min(t(L2.p0), t(L2.p1)), b1 = Math.max(t(L2.p0), t(L2.p1));
-      const lo = Math.min(a0, b0), hi = Math.max(a1, b1);
-      // gap between intervals
-      let gapStart, gapEnd;
-      if(b1 < a0){ gapStart = b1; gapEnd = a0; }
-      else if(a1 < b0){ gapStart = a1; gapEnd = b0; }
-      else continue; // overlapping, not a gap pair
-      const gapMid = [L1.p0[0] + f1.ux*(gapStart+gapEnd)/2, L1.p0[1] + f1.uy*(gapStart+gapEnd)/2];
-      if(Math.hypot(gapMid[0]-cx, gapMid[1]-cy) > GAP_HALF_PX + 30) continue;
-      // merge into line i, remove line j, remap attachment host indices
-      lines[i] = { p0:[L1.p0[0] + f1.ux*lo, L1.p0[1] + f1.uy*lo], p1:[L1.p0[0] + f1.ux*hi, L1.p0[1] + f1.uy*hi] };
-      lines.splice(j, 1);
-      for(const sy of S.edit.syms){ if(sy.host === j) sy.host = i; else if(sy.host > j) sy.host--; }
-      for(const tx of S.edit.texts){ if(tx.host === j) tx.host = i; else if(tx.host > j) tx.host--; }
-      return;
-    }
-  }
+function removeSym(idx){
+  if(!S.edit || idx < 0 || idx >= S.edit.syms.length) return;
+  S.edit.syms.splice(idx, 1);
+  if(S.sel && S.sel.type === 'sym') S.sel = null;
+  toast('已刪除符號');
+  updateStats(); draw();
 }
-function removeAutoSymbol(idx){
-  if(!S.symbols || !S.symbols.ellipses || idx < 0 || idx >= S.symbols.ellipses.length) return;
-  const ell = S.symbols.ellipses[idx];
-  const c = ell.center;
-  S.symbols.ellipses.splice(idx, 1);
-  if(idx*6 + 6 <= (S.symbols.lines || []).length) S.symbols.lines.splice(idx*6, 6);
-  if(S.edit) healLineGapAtPoint(c[0], c[1]);
-  toast('已刪除預抓符號');
-  draw();
-  updateStats();
-}
-function renderAutoSymList(){
+function renderSymList(){
   const box = $('autoSymBox'), list = $('autoSymList');
   if(!box || !list) return;
-  const ells = (S.symbols && S.symbols.ellipses) ? S.symbols.ellipses : [];
+  const syms = (S.edit && S.edit.syms) ? S.edit.syms : [];
   list.innerHTML = '';
-  box.hidden = ells.length === 0;
-  ells.forEach((e, i) => {
+  box.hidden = syms.length === 0;
+  syms.forEach((sy, i) => {
     const chip = document.createElement('span'); chip.className = 'auto-chip';
-    chip.appendChild(document.createTextNode('符號 ' + (i + 1)));
+    const tplName = sy.fam === '90m' ? '垂直右' : (sy.fam === '90' ? '垂直左' : sy.fam + '°');
+    chip.appendChild(document.createTextNode('符號 ' + (i + 1) + '（' + tplName + '）'));
     const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = '✕ 刪除';
-    btn.title = '刪除這個預抓符號';
-    btn.addEventListener('click', () => removeAutoSymbol(i));
+    btn.title = '刪除這個符號';
+    btn.addEventListener('click', () => removeSym(i));
     chip.appendChild(btn);
     list.appendChild(chip);
   });
 }
 function updateStats(){
-  renderAutoSymList();
+  renderSymList();
   const geo = computeEditGeometry();
   $('statCount').textContent = geo.segments.length;
   const nSym = geo.symEllipses.length;
@@ -2037,7 +1993,7 @@ async function handleFile(file){
   S.segs = [];
   S.outW = S.W; S.outH = S.H; S.outCanvas = S.src; S.isoInfo = null;
   S.symbols = {lines:[], ellipses:[]};
-  S.edit = null;
+  S.edit = null; S.sel = null; S.tool = null; S.previewLine = null;
   S.view = 'overlay';
   $('fileMeta').innerHTML = '<b>' + escapeHtml(S.fileName) + '</b>　→　' + S.W + '×' + S.H + ' 處理尺寸';
   $('dropzone').hidden = true;
@@ -2052,7 +2008,7 @@ function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;',
 function exportDXF(){
   const geo = computeEditGeometry();
   if(!geo.segments.length) return;
-  const dxf = buildDXF(geo.segments, S.outW || S.W, S.outH || S.H, {lines:geo.symLines, ellipses:geo.symEllipses}, geo.texts);
+  const dxf = buildDXF(geo.segments, S.outW || S.W, S.outH || S.H, {lines:geo.symLines, ellipses:geo.symEllipses});
   const blob = new Blob([dxf], {type:'application/dxf;charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2175,20 +2131,35 @@ function init(){
   // isometric angle correction toggle
   $('chkIso').addEventListener('change', () => { if(S.hasImage) scheduleReprocess(); });
 
-  // ---- editor: palette drag & drop onto canvas ----
+  // ---- editor interaction: drag/tap palette, move lines/symbols, continue drawing ----
   const cv = $('canvas');
-  document.querySelectorAll('.palette-item').forEach(el => {
-    el.addEventListener('dragstart', e => {
-      let payload;
-      if(el.id === 'dimDrag'){
-        const v = $('txtDim').value.trim();
-        if(!v){ e.preventDefault(); toast('請先輸入尺寸數字'); return; }
-        payload = 'text:' + v;
-      } else {
-        payload = 'sym:' + el.dataset.sym;
-      }
-      e.dataTransfer.setData('text/plain', payload);
-      e.dataTransfer.effectAllowed = 'copy';
+  let editDrag = null;
+
+  function canvasPoint(e){
+    const r = cv.getBoundingClientRect();
+    return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height];
+  }
+  window.updatePaletteSelection = function(){
+    document.querySelectorAll('#valvePalette .palette-item').forEach(el => {
+      const sym = el.dataset.sym, tool = el.dataset.tool;
+      el.classList.toggle('selected', (sym && S.tool === sym) || (tool && S.tool === tool));
+    });
+  };
+  document.querySelectorAll('#valvePalette .palette-item').forEach(el => {
+    // drag & drop (HTML5) still works for symbols
+    if(el.dataset.sym){
+      el.addEventListener('dragstart', e => {
+        e.dataTransfer.setData('text/plain', 'sym:' + el.dataset.sym);
+        e.dataTransfer.effectAllowed = 'copy';
+      });
+    }
+    // click to arm tool: click symbol icon -> click on line to place; draw tool -> drag to draw line
+    el.addEventListener('click', () => {
+      const tool = el.dataset.tool || el.dataset.sym;
+      S.tool = (S.tool === tool) ? null : tool;
+      if(S.view !== 'edit' && S.hasImage && S.tool){ S.view = 'edit'; document.querySelectorAll('.segmented button').forEach(b => b.setAttribute('aria-selected', b.dataset.view === 'edit' ? 'true' : 'false')); draw(); }
+      updatePaletteSelection();
+      if(S.tool) toast(S.tool === 'draw' ? '新增線段：從線段端點或空白處拖曳畫線（沿等角方向）' : '請在畫布上點選一條線段放置所選符號');
     });
   });
   cv.addEventListener('dragover', e => {
@@ -2197,67 +2168,180 @@ function init(){
   cv.addEventListener('drop', e => {
     if(S.view !== 'edit' || !S.hasImage) return;
     e.preventDefault(); e.stopPropagation();
-    const payload = e.dataTransfer.getData('text/plain');
-    if(!payload) return;
-    const rect = cv.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * cv.width / rect.width;
-    const y = (e.clientY - rect.top) * cv.height / rect.height;
+    const payload = e.dataTransfer.getData('text/plain'); if(!payload) return;
+    const [x, y] = canvasPoint(e);
     handleEditorDrop(payload, x, y);
   });
-  // double-click removes a newly placed symbol / dimension text
+
+  cv.addEventListener('pointerdown', e => {
+    if(S.view !== 'edit' || !S.edit || !S.hasImage) return;
+    if(e.button !== 0) return;
+    cv.setPointerCapture(e.pointerId);
+    const [x, y] = canvasPoint(e);
+
+    // 1) armed placement tool
+    if(S.tool && S.tool !== 'draw'){
+      const near = findNearestLine(x, y, 60);
+      if(near){
+        const moved = applyParallelSpacing(near.i);
+        S.edit.syms.push({ fam: S.tool, host: near.i, t: near.t });
+        S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+        if(moved) toast('已吸附閥門符號，相鄰平行線自動排成 400 mm');
+        updateStats(); draw();
+      } else toast('請點在線段附近');
+      S.tool = null; updatePaletteSelection();
+      return;
+    }
+    // 2) draw new line (continue from endpoint / line)
+    if(S.tool === 'draw'){
+      let start = [x, y], startDir = null;
+      const ep = hitEndpointAt(x, y);
+      if(ep){
+        const L = S.edit.lines[ep.i]; start = [L[ep.end][0], L[ep.end][1]];
+        const f = lineFrame(L); startDir = [f.ux, f.uy];
+      } else {
+        const near = findNearestLine(x, y, 14);
+        if(near){ start = [near.px, near.py]; startDir = [near.f.ux, near.f.uy]; }
+      }
+      editDrag = { mode:'draw', start, moved:false };
+      S.previewLine = [start, start];
+      S.sel = null; draw();
+      return;
+    }
+    // 3) existing symbol -> drag along/onto lines
+    const syIdx = hitSymbolAt(x, y);
+    if(syIdx >= 0){
+      S.sel = { type:'sym', index: syIdx };
+      editDrag = { mode:'sym', index: syIdx, offX:0, offY:0 };
+      draw(); return;
+    }
+    // 4) line endpoint -> drag endpoint
+    const ep = hitEndpointAt(x, y);
+    if(ep){
+      S.sel = { type:'line', index: ep.i };
+      editDrag = { mode:'endpoint', i: ep.i, end: ep.end };
+      draw(); return;
+    }
+    // 5) line body -> drag whole line
+    const li = hitLineAt(x, y, 10);
+    if(li >= 0){
+      S.sel = { type:'line', index: li };
+      editDrag = { mode:'line', i: li, start:[x, y], orig:{ p0:[S.edit.lines[li].p0[0], S.edit.lines[li].p0[1]], p1:[S.edit.lines[li].p1[0], S.edit.lines[li].p1[1]] } };
+      draw(); return;
+    }
+    // 6) empty: deselect
+    S.sel = null; draw();
+  });
+
+  cv.addEventListener('pointermove', e => {
+    if(!editDrag || S.view !== 'edit' || !S.edit) return;
+    const [x, y] = canvasPoint(e);
+    if(editDrag.mode === 'sym'){
+      const near = findNearestLine(x, y, 80);
+      if(near){
+        const sy = S.edit.syms[editDrag.index];
+        sy.host = near.i; sy.t = near.t;
+        draw();
+      }
+    } else if(editDrag.mode === 'line'){
+      const dx = x - editDrag.start[0], dy = y - editDrag.start[1];
+      const L = S.edit.lines[editDrag.i];
+      L.p0 = [editDrag.orig.p0[0] + dx, editDrag.orig.p0[1] + dy];
+      L.p1 = [editDrag.orig.p1[0] + dx, editDrag.orig.p1[1] + dy];
+      draw();
+    } else if(editDrag.mode === 'endpoint'){
+      const L = S.edit.lines[editDrag.i];
+      const otherEnd = editDrag.end === 'p0' ? 'p1' : 'p0';
+      const origin = L[otherEnd];
+      let np = snapIsoDir(origin, x, y, 12);
+      if(Math.hypot(np[0]-origin[0], np[1]-origin[1]) < 8) np = [origin[0] + (np[0]-origin[0])*0 + 0.001, origin[1]];
+      L[editDrag.end] = np;
+      draw();
+    } else if(editDrag.mode === 'draw'){
+      let end = snapIsoDir(editDrag.start, x, y, 180);
+      S.previewLine = [editDrag.start, end];
+      editDrag.moved = Math.hypot(end[0]-editDrag.start[0], end[1]-editDrag.start[1]) > 8;
+      draw();
+    }
+  });
+  function finishPointerDrag(e){
+    if(!editDrag || S.view !== 'edit') return;
+    const d = editDrag; editDrag = null;
+    if(d.mode === 'draw'){
+      S.previewLine = null;
+      if(d.moved && S.previewLine === null){
+        // compute end again from event position
+        const [x, y] = canvasPoint(e);
+        const end = snapIsoDir(d.start, x, y, 180);
+        if(Math.hypot(end[0]-d.start[0], end[1]-d.start[1]) > 8){
+          S.edit.lines.push({ p0:[d.start[0], d.start[1]], p1:[end[0], end[1]] });
+          S.sel = { type:'line', index: S.edit.lines.length - 1 };
+          updateStats(); toast('已新增線段');
+        }
+      }
+      draw(); return;
+    }
+    if(d.mode === 'sym'){
+      toast('符號已移動');
+    }
+    updateStats(); draw();
+  }
+  cv.addEventListener('pointerup', finishPointerDrag);
+  cv.addEventListener('pointercancel', () => { editDrag = null; S.previewLine = null; draw(); });
+
+  // double-click deletes a symbol
   cv.addEventListener('dblclick', e => {
     if(S.view !== 'edit' || !S.edit) return;
-    const rect = cv.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * cv.width / rect.width;
-    const y = (e.clientY - rect.top) * cv.height / rect.height;
-    // dimension text
-    const geo = computeEditGeometry();
-    for(let i=0;i<geo.texts.length;i++){
-      const t = geo.texts[i];
-      if(Math.hypot(t.x - x, t.y - y) <= 34){
-        S.edit.texts.splice(i, 1); updateStats(); draw(); toast('已移除尺寸文字'); return;
+    const [x, y] = canvasPoint(e);
+    const idx = hitSymbolAt(x, y);
+    if(idx >= 0) removeSym(idx);
+  });
+  // Delete/Backspace removes selected line or symbol; Esc cancels tool/selection
+  window.addEventListener('keydown', e => {
+    if(S.view !== 'edit' || !S.edit || !S.hasImage) return;
+    if(e.key === 'Escape'){ S.tool = null; S.sel = null; S.previewLine = null; updatePaletteSelection(); draw(); return; }
+    if((e.key === 'Delete' || e.key === 'Backspace') && S.sel){
+      if(S.sel.type === 'sym'){ removeSym(S.sel.index); return; }
+      if(S.sel.type === 'line'){
+        const idx = S.sel.index;
+        S.edit.lines.splice(idx, 1);
+        const keep = [];
+        for(const sy of S.edit.syms){
+          if(sy.host === idx) continue;
+          if(sy.host > idx) sy.host--;
+          keep.push(sy);
+        }
+        S.edit.syms = keep;
+        S.sel = null; updateStats(); draw(); toast('已刪除線段'); e.preventDefault();
       }
     }
-    // editor symbol centre
-    let best = -1, bd = 30;
-    for(let i=0;i<S.edit.syms.length;i++){
-      const sy = S.edit.syms[i]; const L = S.edit.lines[sy.host]; if(!L) continue;
-      const f = lineFrame(L);
-      const cx = L.p0[0] + f.ux*sy.t, cy = L.p0[1] + f.uy*sy.t;
-      const d = Math.hypot(cx - x, cy - y);
-      if(d < bd){ bd = d; best = i; }
-    }
-    if(best >= 0){ S.edit.syms.splice(best, 1); updateStats(); draw(); toast('已移除符號'); return; }
-    // pre-detected (auto) symbol centre
-    const autoElls = (S.symbols && S.symbols.ellipses) ? S.symbols.ellipses : [];
-    let aidx = -1, ad = 32;
-    for(let i=0;i<autoElls.length;i++){
-      const c = autoElls[i].center;
-      const d = Math.hypot(c[0] - x, c[1] - y);
-      if(d < ad){ ad = d; aidx = i; }
-    }
-    if(aidx >= 0) removeAutoSymbol(aidx);
   });
   $('resetEditBtn').addEventListener('click', () => {
     if(!S.hasImage) return;
-    S.edit = { lines: S.segs.map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]]})), syms: [], texts: [] };
-    updateStats(); draw(); toast('已清除新增的符號與尺寸');
+    // rebuild from the original detection output stored at reprocess time
+    S.edit = { lines: S.segs.map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]]})), syms: (S.initSyms || []).map(d => ({fam:d.fam, host:d.host, t:d.t})) };
+    S.sel = null; S.tool = null; S.previewLine = null; updatePaletteSelection();
+    updateStats(); draw(); toast('已重設編輯');
   });
 }
 
 /* debug hook for automated checks (harmless in production) */
 window.__sketchDebug = {
-  state: () => ({
-    segs: S.segs.map(s => ({p0:s.p0, p1:s.p1, len:s.len})),
-    W: S.outW || S.W, H: S.outH || S.H, srcW: S.W, srcH: S.H,
-    ms:S.lastMs, busy:S.busy, view:S.view, hasImage:S.hasImage,
-    iso: $('chkIso').checked, isoInfo: S.isoInfo,
-    symbols: S.symbols,
-    edit: S.edit ? { lines: S.edit.lines, syms: S.edit.syms, texts: S.edit.texts } : null,
-    geoCounts: (() => { const g = computeEditGeometry(); return { segs: g.segments.length, syms: g.symEllipses.length, texts: g.texts.length }; })(),
-    stages: window.__sketchDebug.lastStages
-  }),
-  dxf: () => { const g = computeEditGeometry(); return buildDXF(g.segments, S.outW || S.W, S.outH || S.H, {lines:g.symLines, ellipses:g.symEllipses}, g.texts); },
+  state: () => {
+    const g = computeEditGeometry();
+    return {
+      segs: S.segs.map(s => ({p0:s.p0, p1:s.p1, len:s.len})),
+      W: S.outW || S.W, H: S.outH || S.H, srcW: S.W, srcH: S.H,
+      ms:S.lastMs, busy:S.busy, view:S.view, hasImage:S.hasImage,
+      iso: $('chkIso').checked, isoInfo: S.isoInfo,
+      symbols: {lines: g.symLines, ellipses: g.symEllipses},
+      edit: S.edit ? { lines: S.edit.lines, syms: S.edit.syms } : null,
+      tool: S.tool, sel: S.sel,
+      geoCounts: { segs: g.segments.length, syms: g.symEllipses.length },
+      stages: window.__sketchDebug.lastStages
+    };
+  },
+  dxf: () => { const g = computeEditGeometry(); return buildDXF(g.segments, S.outW || S.W, S.outH || S.H, {lines:g.symLines, ellipses:g.symEllipses}); },
   editDrop: (payload, x, y) => handleEditorDrop(payload, x, y),
   handles: () => ({ sens:$('rngSens'), thick:$('rngThick'), minLen:$('rngMinLen'), iso:$('chkIso') })
 };
