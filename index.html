@@ -177,6 +177,13 @@
   .palette-item span{line-height:1.35}
   .palette-item small{font-weight:500;font-size:11.5px;color:var(--muted)}
   .dim-drag{margin-top:8px}
+  .auto-sym-list{display:flex;flex-wrap:wrap;gap:6px}
+  .auto-chip{
+    display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface-2);
+    padding:5px 8px;font-size:12.5px;font-weight:600;color:var(--ink);
+  }
+  .auto-chip button{border:0;background:transparent;color:var(--accent);font-weight:800;font-size:12.5px;padding:0 2px;cursor:pointer}
+  .auto-chip button:hover{text-decoration:underline}
   .dim-drag::before{border-radius:50%;transform:none}
   .text-input{
     width:100%;border:1px solid var(--line-strong);border-radius:9px;padding:9px 11px;font-size:14px;color:var(--ink);
@@ -291,7 +298,7 @@
 
       <section class="panel card" id="editPanel">
         <div class="panel-title">編輯工具</div>
-        <p class="help" style="margin:0 0 10px">切到「編輯」模式後，把下方圖案或尺寸拖到畫布上的線段附近，程式會自動吸附、留缺口、延長管線。</p>
+        <p class="help" style="margin:0 0 10px">切到「編輯」模式後，把下方圖案或尺寸拖到畫布上的線段附近，程式會自動吸附、留缺口、延長管線。雙擊畫布上的符號（含預抓結果）或尺寸文字可刪除。</p>
         <div class="palette" id="valvePalette">
           <div class="palette-item" draggable="true" data-sym="150"><canvas class="pal-icon" width="78" height="48"></canvas><span>3/4" 斜向 A 型<br><small>管軸 150°（左斜）</small></span></div>
           <div class="palette-item" draggable="true" data-sym="30"><canvas class="pal-icon" width="78" height="48"></canvas><span>3/4" 斜向 B 型<br><small>管軸 30°（右斜）</small></span></div>
@@ -303,7 +310,11 @@
           <input type="text" id="txtDim" class="text-input" placeholder="例：1880" inputmode="decimal">
           <div class="palette-item dim-drag" draggable="true" id="dimDrag" style="margin-top:8px">拖放尺寸文字到線旁</div>
         </div>
-        <button type="button" class="btn btn-soft" id="resetEditBtn" style="width:100%;margin-top:4px">清除新增／重設編輯</button>
+        <div id="autoSymBox" style="margin-top:12px" hidden>
+          <label style="display:block;margin-bottom:6px">預抓符號（辨識失敗可刪除）</label>
+          <div id="autoSymList" class="auto-sym-list"></div>
+        </div>
+        <button type="button" class="btn btn-soft" id="resetEditBtn" style="width:100%;margin-top:10px">清除新增／重設編輯</button>
         <p class="help" style="margin-top:10px">自動比例：符號沿管軸 275.16 mm、缺口半長 103.75 mm、線端留 40 mm；文字高 200 mm（比照範例比例）、離線 40 mm、線端再留 30 mm；相鄰平行管線自動拉到 400 mm。</p>
       </section>
 
@@ -1917,7 +1928,68 @@ async function reprocess(){
   updateStats();
 }
 
+function healLineGapAtPoint(cx, cy){
+  // when a pre-detected symbol is deleted, merge the two collinear line pieces back around its old centre
+  if(!S.edit) return;
+  const lines = S.edit.lines;
+  for(let i=0;i<lines.length;i++){
+    const L1 = lines[i]; const f1 = lineFrame(L1);
+    for(let j=i+1;j<lines.length;j++){
+      const L2 = lines[j]; const f2 = lineFrame(L2);
+      if(Math.abs(f1.ux*f2.ux + f1.uy*f2.uy) < Math.cos(3*Math.PI/180)) continue;
+      // collinear? both endpoints of L2 near L1's infinite line
+      const d1 = Math.abs((L2.p0[0]-L1.p0[0])*f1.nx + (L2.p0[1]-L1.p0[1])*f1.ny);
+      const d2 = Math.abs((L2.p1[0]-L1.p0[0])*f1.nx + (L2.p1[1]-L1.p0[1])*f1.ny);
+      if(d1 > 4 || d2 > 4) continue;
+      const t = p => (p[0]-L1.p0[0])*f1.ux + (p[1]-L1.p0[1])*f1.uy;
+      const a0 = 0, a1 = f1.len;
+      const b0 = Math.min(t(L2.p0), t(L2.p1)), b1 = Math.max(t(L2.p0), t(L2.p1));
+      const lo = Math.min(a0, b0), hi = Math.max(a1, b1);
+      // gap between intervals
+      let gapStart, gapEnd;
+      if(b1 < a0){ gapStart = b1; gapEnd = a0; }
+      else if(a1 < b0){ gapStart = a1; gapEnd = b0; }
+      else continue; // overlapping, not a gap pair
+      const gapMid = [L1.p0[0] + f1.ux*(gapStart+gapEnd)/2, L1.p0[1] + f1.uy*(gapStart+gapEnd)/2];
+      if(Math.hypot(gapMid[0]-cx, gapMid[1]-cy) > GAP_HALF_PX + 30) continue;
+      // merge into line i, remove line j, remap attachment host indices
+      lines[i] = { p0:[L1.p0[0] + f1.ux*lo, L1.p0[1] + f1.uy*lo], p1:[L1.p0[0] + f1.ux*hi, L1.p0[1] + f1.uy*hi] };
+      lines.splice(j, 1);
+      for(const sy of S.edit.syms){ if(sy.host === j) sy.host = i; else if(sy.host > j) sy.host--; }
+      for(const tx of S.edit.texts){ if(tx.host === j) tx.host = i; else if(tx.host > j) tx.host--; }
+      return;
+    }
+  }
+}
+function removeAutoSymbol(idx){
+  if(!S.symbols || !S.symbols.ellipses || idx < 0 || idx >= S.symbols.ellipses.length) return;
+  const ell = S.symbols.ellipses[idx];
+  const c = ell.center;
+  S.symbols.ellipses.splice(idx, 1);
+  if(idx*6 + 6 <= (S.symbols.lines || []).length) S.symbols.lines.splice(idx*6, 6);
+  if(S.edit) healLineGapAtPoint(c[0], c[1]);
+  toast('已刪除預抓符號');
+  draw();
+  updateStats();
+}
+function renderAutoSymList(){
+  const box = $('autoSymBox'), list = $('autoSymList');
+  if(!box || !list) return;
+  const ells = (S.symbols && S.symbols.ellipses) ? S.symbols.ellipses : [];
+  list.innerHTML = '';
+  box.hidden = ells.length === 0;
+  ells.forEach((e, i) => {
+    const chip = document.createElement('span'); chip.className = 'auto-chip';
+    chip.appendChild(document.createTextNode('符號 ' + (i + 1)));
+    const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = '✕ 刪除';
+    btn.title = '刪除這個預抓符號';
+    btn.addEventListener('click', () => removeAutoSymbol(i));
+    chip.appendChild(btn);
+    list.appendChild(chip);
+  });
+}
 function updateStats(){
+  renderAutoSymList();
   const geo = computeEditGeometry();
   $('statCount').textContent = geo.segments.length;
   const nSym = geo.symEllipses.length;
@@ -2155,7 +2227,16 @@ function init(){
       const d = Math.hypot(cx - x, cy - y);
       if(d < bd){ bd = d; best = i; }
     }
-    if(best >= 0){ S.edit.syms.splice(best, 1); updateStats(); draw(); toast('已移除符號'); }
+    if(best >= 0){ S.edit.syms.splice(best, 1); updateStats(); draw(); toast('已移除符號'); return; }
+    // pre-detected (auto) symbol centre
+    const autoElls = (S.symbols && S.symbols.ellipses) ? S.symbols.ellipses : [];
+    let aidx = -1, ad = 32;
+    for(let i=0;i<autoElls.length;i++){
+      const c = autoElls[i].center;
+      const d = Math.hypot(c[0] - x, c[1] - y);
+      if(d < ad){ ad = d; aidx = i; }
+    }
+    if(aidx >= 0) removeAutoSymbol(aidx);
   });
   $('resetEditBtn').addEventListener('click', () => {
     if(!S.hasImage) return;
