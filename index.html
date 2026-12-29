@@ -1787,6 +1787,24 @@ function alignSymbolT(hostIdx, fam, t, excludeSymIdx){
   }
   return bestT !== null ? bestT : t;
 }
+function reanchorSymbolsOnLine(lineIdx, prevLine){
+  // when a line is moved/extended, keep its valve symbols: preserve their absolute position
+  // (so dragging an endpoint does not drag valves along) and re-align same symbols on parallel lines
+  if(!S.edit) return;
+  const L = S.edit.lines[lineIdx]; if(!L) return;
+  const f = lineFrame(L);
+  const pf = prevLine ? lineFrame(prevLine) : null;
+  for(let k=0;k<S.edit.syms.length;k++){
+    const sy = S.edit.syms[k];
+    if(sy.host !== lineIdx || isGaugeType(sy.fam) || sy.end) continue;
+    if(pf && prevLine){
+      const cx = prevLine.p0[0] + pf.ux*sy.t;
+      const cy = prevLine.p0[1] + pf.uy*sy.t;
+      sy.t = (cx - L.p0[0])*f.ux + (cy - L.p0[1])*f.uy;
+    }
+    sy.t = alignSymbolT(lineIdx, sy.fam, sy.t, k);
+  }
+}
 function placeSymbolSmart(fam, x, y){
   if(!S.edit || !isSymbolType(fam)) { toast('無效的符號'); return false; }
   if(isGaugeType(fam) || S.placeMode === 'end'){
@@ -2610,7 +2628,9 @@ function init(){
     }
     if(!best){ toast('沿線段方向沒有碰到可相接的線'); return; }
     pushUndo();
+    const prevExt = { p0:[L.p0[0], L.p0[1]], p1:[L.p1[0], L.p1[1]] };
     L[best.endKey] = [best.p[0], best.p[1]];
+    reanchorSymbolsOnLine(i, prevExt);
     S.snapMark = { p: best.p, type:'line' };
     updateStats(); draw();
     toast('已延伸到相交線');
@@ -2659,7 +2679,11 @@ function init(){
     S.chamferFirst = null;
     if(!changes.length){ toast('兩條線已經相接，不需要倒角'); draw(); return; }
     pushUndo();
+    const prevA = { p0:[A.p0[0], A.p0[1]], p1:[A.p1[0], A.p1[1]] };
+    const prevB = { p0:[B.p0[0], B.p0[1]], p1:[B.p1[0], B.p1[1]] };
     for(const ch of changes) ch.L[ch.end] = [P[0], P[1]];
+    reanchorSymbolsOnLine(i, prevA);
+    reanchorSymbolsOnLine(j, prevB);
     S.sel = null;
     S.snapMark = { p: P, type: 'line' };
     updateStats(); draw();
@@ -2728,9 +2752,13 @@ function init(){
       } else toast('線段太短');
       return;
     }
-    // 3) drag existing symbol
+    // 3) drag existing symbol — except an end-placed valve sitting on the line end:
+    //    grabbing the endpoint handle must lengthen/shorten the line, with the valve following the end
     const syIdx = hitSymbolAt(x, y);
-    if(syIdx >= 0){
+    const ep = hitEndpointAt(x, y);
+    const syHit = syIdx >= 0 ? S.edit.syms[syIdx] : null;
+    const epIsEndAnchor = !!(ep && syHit && syHit.end && !isGaugeType(syHit.fam) && syHit.host === ep.i && syHit.end === ep.end);
+    if(syIdx >= 0 && !epIsEndAnchor){
       pushUndo();
       S.sel = { type:'sym', index: syIdx };
       const sy0 = S.edit.syms[syIdx];
@@ -2742,7 +2770,6 @@ function init(){
       cv.setPointerCapture(e.pointerId); draw(); return;
     }
     // 4) drag line endpoint
-    const ep = hitEndpointAt(x, y);
     if(ep){
       pushUndo();
       S.sel = { type:'line', index: ep.i };
@@ -2804,7 +2831,9 @@ function init(){
         } else if(c1){ sn = c1; adj = [c1.p[0]-p1[0], c1.p[1]-p1[1]]; }
         if(sn){ p0 = [p0[0]+adj[0], p0[1]+adj[1]]; p1 = [p1[0]+adj[0], p1[1]+adj[1]]; S.snapMark = { p:sn.p, type:sn.type }; }
         else S.snapMark = null;
+        const prevL = { p0:[L.p0[0], L.p0[1]], p1:[L.p1[0], L.p1[1]] };
         L.p0 = p0; L.p1 = p1;
+        reanchorSymbolsOnLine(editDrag.i, prevL);
         draw();
       } else if(editDrag.mode === 'endpoint'){
         const L = S.edit.lines[editDrag.i];
@@ -2818,7 +2847,9 @@ function init(){
         const sn2 = raySnap(origin, ux, uy, x, y, editDrag.i);
         if(sn2){ np = [sn2.p[0], sn2.p[1]]; S.snapMark = { p:sn2.p, type:sn2.type }; }
         else S.snapMark = null;
+        const prevE = { p0:[L.p0[0], L.p0[1]], p1:[L.p1[0], L.p1[1]] };
         L[editDrag.end] = np;
+        reanchorSymbolsOnLine(editDrag.i, prevE);
         draw();
       }
       return;
