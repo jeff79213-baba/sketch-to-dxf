@@ -311,13 +311,13 @@
             <button type="button" class="tool-btn small" id="undoBtn" title="復原 (Ctrl+Z)">↶ 復原</button>
             <button type="button" class="tool-btn small" id="redoBtn" title="重做 (Ctrl+Y)">↷ 重做</button>
             <button type="button" class="tool-btn small" id="resetEditBtn" title="回到原始辨識結果">重設</button>
-            <button type="button" class="tool-btn small" id="extendBtn" title="延伸選取線段（快捷鍵 E）：沿原角度自動延伸到碰到的相交線">延伸 ⤢</button>
+            <button type="button" class="tool-btn small" id="extendBtn" data-tool="extend" title="延伸（快捷鍵 E）：按了之後點要延伸的線段（靠近要延伸的那一端），前方有相交線才會沿原角度延伸過去；沒有阻擋就不延伸">延伸 ⤢</button>
             <button type="button" class="tool-btn small" id="chamferBtn" data-tool="chamfer" title="倒角相接（快捷鍵 C）：點第一條線再點第二條線，兩條沒接起來的線會自動延伸／修剪到交點相接">倒角 ◿</button>
             <span class="tool-sep"></span>
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置（可連續放置，<kbd>Esc</kbd> 或再點圖示結束）；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線（右鍵／<kbd>Esc</kbd> 結束後，按<kbd>空白鍵</kbd>或右鍵可繼續）、<kbd>E</kbd> 延伸選取線段、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
+          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置（可連續放置，<kbd>Esc</kbd> 或再點圖示結束）；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線（右鍵／<kbd>Esc</kbd> 結束後，按<kbd>空白鍵</kbd>或右鍵可繼續）、<kbd>E</kbd> 延伸（按了再點線段靠近要延伸的端點，前方沒線就不延伸）、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
         </div>
       </div>
     </section>
@@ -1714,6 +1714,12 @@ function symT(sy, L, f){
   if(sy.end === 'p1') return f.len;
   return sy.t;
 }
+function symCenterOffset(sy){
+  // end-placed valves attach by their connecting end AT the line endpoint, the valve body sits OUTSIDE the line
+  if(sy.end === 'p1') return SYM_HALF_PX;
+  if(sy.end === 'p0') return -SYM_HALF_PX;
+  return 0;
+}
 function symCenter(sy){
   const L = S.edit && S.edit.lines ? S.edit.lines[sy.host] : null;
   if(!L) return null;
@@ -1722,7 +1728,7 @@ function symCenter(sy){
     const g = gaugePrimitives(sy);
     return g ? { x:g.center[0], y:g.center[1], f, L } : null;
   }
-  const tEff = symT(sy, L, f);
+  const tEff = symT(sy, L, f) + symCenterOffset(sy);
   return {x: L.p0[0] + f.ux*tEff, y: L.p0[1] + f.uy*tEff, f, L};
 }
 function applyParallelSpacing(hostIdx){
@@ -2041,12 +2047,11 @@ function computeEditGeometry(){
     for(const sy of syms){
       if(sy.host !== i) continue;
       if(isGaugeType(sy.fam)) continue;   // gauges sit at the line end (no gap / no extension)
+      if(sy.end) continue;                // end-attached valves sit outside the line end: keep the full line length untouched
       const tE = symT(sy, L, f);
       const ext = SYM_HALF_PX + SYM_END_MARGIN_PX;
-      if(!sy.end){   // end-placed symbols sit right on the line end: never extend past the endpoint
-        tStart = Math.min(tStart, tE - ext);
-        tEnd = Math.max(tEnd, tE + ext);
-      }
+      tStart = Math.min(tStart, tE - ext);
+      tEnd = Math.max(tEnd, tE + ext);
       cuts.push([tE - GAP_HALF_PX, tE + GAP_HALF_PX]);
     }
     cuts.sort((a,b) => a[0] - b[0]);
@@ -2086,7 +2091,7 @@ function computeEditGeometry(){
       continue;
     }
     const f = lineFrame(L);
-    const tEff = symT(sy, L, f);
+    const tEff = symT(sy, L, f) + symCenterOffset(sy);
     const cx = L.p0[0] + f.ux*tEff, cy = L.p0[1] + f.uy*tEff;
     const hostAngle = Math.atan2(f.uy, f.ux) * 180 / Math.PI;
     const prim = symbolPrimitives(sy, cx, cy, hostAngle, !!sy.flip);
@@ -2626,41 +2631,49 @@ function init(){
     });
   });
   updatePlaceButtons();
-  function extendSelectedLine(){
-    if(!S.edit || !S.sel || S.sel.type !== 'line' || !S.edit.lines[S.sel.index]){
-      toast('請先選取要延伸的線段'); return;
-    }
-    const i = S.sel.index; const L = S.edit.lines[i]; const f = lineFrame(L);
+  function toggleExtendTool(){
+    if(S.tool === 'extend'){ S.tool = null; }
+    else { S.tool = 'extend'; S.sel = null; S.chamferFirst = null; S.drawStart = null; S.previewLine = null; }
+    updatePaletteSelection(); updateColorButtons(); draw();
+    if(S.tool === 'extend') toast('延伸：點要延伸的線段（靠近要延伸的那一端）；前方有相交線才會延伸，沒有阻擋就不延伸（可連續點；Esc 結束）');
+  }
+  function extendAtPoint(x, y){
+    if(!S.edit) return false;
+    let li = hitLineAt(x, y, 14);
+    if(li < 0){ const near = findNearestLine(x, y, 14); if(near) li = near.i; }
+    if(li < 0){ toast('請點要延伸的線段（靠近要延伸的那一端）'); return false; }
+    const L = S.edit.lines[li]; const f = lineFrame(L);
+    const tc = Math.max(0, Math.min(f.len, (x - L.p0[0])*f.ux + (y - L.p0[1])*f.uy));
+    const endKey = tc <= f.len/2 ? 'p0' : 'p1';   // extend ONLY the end nearer to the click, forward from that end
+    const endP = L[endKey];
+    const ux = endKey === 'p1' ? f.ux : -f.ux;
+    const uy = endKey === 'p1' ? f.uy : -f.uy;
     let best = null;
-    for(const endKey of ['p1','p0']){
-      const other = L[endKey === 'p1' ? 'p0' : 'p1'];
-      const endP = L[endKey];
-      const ux = endKey === 'p1' ? f.ux : -f.ux;
-      const uy = endKey === 'p1' ? f.uy : -f.uy;
-      for(let j=0;j<S.edit.lines.length;j++){
-        if(j === i) continue;
-        const T = S.edit.lines[j]; const g = lineFrame(T);
-        const det = ux*g.uy - uy*g.ux;
-        if(Math.abs(det) < 1e-6) continue;
-        const wx = T.p0[0] - endP[0], wy = T.p0[1] - endP[1];
-        const t = (wx*g.uy - wy*g.ux) / det;
-        const s2 = (wx*uy - wy*ux) / det;
-        if(t > 2 && s2 >= -0.5 && s2 <= g.len + 0.5){
-          if(!best || t < best.t) best = { t, endKey, p:[endP[0] + ux*t, endP[1] + uy*t] };
-        }
+    for(let j=0;j<S.edit.lines.length;j++){
+      if(j === li) continue;
+      const T = S.edit.lines[j]; const g = lineFrame(T);
+      const det = ux*g.uy - uy*g.ux;
+      if(Math.abs(det) < 1e-6) continue;
+      const wx = T.p0[0] - endP[0], wy = T.p0[1] - endP[1];
+      const t = (wx*g.uy - wy*g.ux) / det;
+      const s2 = (wx*uy - wy*ux) / det;
+      if(t > 2 && s2 >= -0.5 && s2 <= g.len + 0.5){
+        if(!best || t < best.t) best = { t, p:[endP[0] + ux*t, endP[1] + uy*t] };
       }
     }
-    if(!best){ toast('沿線段方向沒有碰到可相接的線'); return; }
+    if(!best){ toast('前方沒有阻擋的線段，不延伸'); return false; }
     pushUndo();
     const prevExt = { p0:[L.p0[0], L.p0[1]], p1:[L.p1[0], L.p1[1]] };
-    L[best.endKey] = [best.p[0], best.p[1]];
-    reanchorSymbolsOnLine(i, prevExt);
+    L[endKey] = [best.p[0], best.p[1]];
+    reanchorSymbolsOnLine(li, prevExt);
     S.snapMark = { p: best.p, type:'line' };
+    S.sel = null;
     updateStats(); draw();
-    toast('已延伸到相交線');
+    toast('已沿原角度延伸到相交線（可繼續點其他線段；Esc 結束）');
     setTimeout(() => { if(S.snapMark && S.snapMark.p === best.p){ S.snapMark = null; draw(); } }, 900);
+    return true;
   }
-  $('extendBtn').addEventListener('click', extendSelectedLine);
+  $('extendBtn').addEventListener('click', toggleExtendTool);
   function toggleChamferTool(){
     if(S.tool === 'chamfer'){ S.tool = null; S.chamferFirst = null; S.sel = null; }
     else { S.tool = 'chamfer'; S.sel = null; S.chamferFirst = null; S.drawStart = null; S.previewLine = null; }
@@ -2742,6 +2755,7 @@ function init(){
     if(e.button !== 0) return;
     const [x, y] = toCanvas(e);
 
+    if(S.tool === 'extend'){ extendAtPoint(x, y); return; }
     if(S.tool === 'chamfer'){ chamferClick(x, y); return; }
     // 1) armed symbol tool: click on a line to place
     if(S.tool && S.tool !== 'draw'){
@@ -2785,12 +2799,8 @@ function init(){
     if(syIdx >= 0 && !epIsEndAnchor){
       pushUndo();
       S.sel = { type:'sym', index: syIdx };
-      const sy0 = S.edit.syms[syIdx];
-      if(sy0 && sy0.end && !isGaugeType(sy0.fam)){
-        const L0 = S.edit.lines[sy0.host];
-        if(L0){ const f0 = lineFrame(L0); sy0.t = symT(sy0, L0, f0); delete sy0.end; }
-      }
-      editDrag = { mode:'sym', index: syIdx };
+      // don't detach an end-attached valve on mousedown — only a real drag moves it
+      editDrag = { mode:'sym', index: syIdx, start:[x, y], moved:false };
       cv.setPointerCapture(e.pointerId); draw(); return;
     }
     // 4) drag line endpoint
@@ -2827,6 +2837,8 @@ function init(){
     }
     if(editDrag){
       if(editDrag.mode === 'sym'){
+        if(editDrag.start && Math.hypot(x - editDrag.start[0], y - editDrag.start[1]) > 4) editDrag.moved = true;
+        if(!editDrag.moved) return;
         const sy = S.edit.syms[editDrag.index];
         if(sy && isGaugeType(sy.fam)){
           const ep = findNearestEndpoint(x, y, 110);
@@ -2888,7 +2900,7 @@ function init(){
     if(S.snapMark){ S.snapMark = null; draw(); }
     if(!editDrag) return;
     const d = editDrag; editDrag = null;
-    if(d.mode === 'sym' && S.edit && S.edit.syms[d.index]){
+    if(d.mode === 'sym' && d.moved && S.edit && S.edit.syms[d.index]){
       const sy = S.edit.syms[d.index];
       if(!isGaugeType(sy.fam) && !sy.end){
         const alT = alignSymbolT(sy.host, sy.fam, sy.t, d.index);
@@ -2935,7 +2947,7 @@ function init(){
       e.preventDefault(); toggleDrawTool(); return;
     }
     if(key.toLowerCase() === 'e' && !e.ctrlKey && !e.metaKey && !e.altKey){
-      e.preventDefault(); extendSelectedLine(); return;
+      e.preventDefault(); toggleExtendTool(); return;
     }
     if(key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey){
       e.preventDefault(); toggleChamferTool(); return;
