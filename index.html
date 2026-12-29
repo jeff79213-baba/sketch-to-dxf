@@ -302,6 +302,11 @@
             <button type="button" class="tool-btn" draggable="true" data-sym="90" title="2-1/2&quot; 垂直左型"><canvas width="78" height="48"></canvas><span>垂直左<br><small>2-1/2"</small></span></button>
             <button type="button" class="tool-btn" draggable="true" data-sym="90m" title="2-1/2&quot; 垂直右型"><canvas width="78" height="48"></canvas><span>垂直右<br><small>2-1/2"</small></span></button>
             <span class="tool-sep"></span>
+            <button type="button" class="tool-btn" draggable="true" data-sym="triangle" title="三角形方向符號（依管線方向自動面向；選取後按 F 可反向）"><canvas width="78" height="48"></canvas><span>三角形<br><small>方向符號</small></span></button>
+            <button type="button" class="tool-btn" draggable="true" data-sym="box" title="長方形內兩條斜線符號（依管線軸向自動面向；選取後按 F 翻面）"><canvas width="78" height="48"></canvas><span>方框斜線<br><small>止回閥類</small></span></button>
+            <button type="button" class="tool-btn" draggable="true" data-sym="gaugeKg" title="圓圈＋小棒＋kg 壓力表"><canvas width="78" height="48"></canvas><span>kg 表<br><small>壓力表</small></span></button>
+            <button type="button" class="tool-btn" draggable="true" data-sym="gaugeC" title="圓圈＋小棒＋℃ 溫度表"><canvas width="78" height="48"></canvas><span>℃ 表<br><small>溫度表</small></span></button>
+            <span class="tool-sep"></span>
             <button type="button" class="tool-btn" id="drawLineTool" data-tool="draw" title="畫線（快捷鍵 L）：點起點→點終點，可連續畫；Esc/右鍵結束"><span class="plus">＋</span><span>畫線 <kbd>L</kbd><br><small>點起點→終點</small></span></button>
             <span class="tool-sep"></span>
             <button type="button" class="tool-btn small" id="undoBtn" title="復原 (Ctrl+Z)">↶ 復原</button>
@@ -309,9 +314,9 @@
             <button type="button" class="tool-btn small" id="resetEditBtn" title="回到原始辨識結果">重設</button>
             <span class="tool-sep"></span>
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
-            <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2（顏色待補；目前預設 ACI 5 藍色）"><i class="swatch" style="background:#1f6feb"></i>線色 2</button>
+            <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2（顏色待補；目前預設 ACI 5 藍色）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>符號</b>可移動（雙擊刪除）；選取後按 <kbd>Delete</kbd> 刪除；<kbd>L</kbd> 畫線、<kbd>Esc</kbd> 取消；<kbd>Ctrl+Z</kbd> 復原。</p>
+          <p class="editor-hint">編輯模式：拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>符號</b>可移動（雙擊刪除）；選取後按 <kbd>Delete</kbd> 刪除；<kbd>L</kbd> 畫線、<kbd>F</kbd> 翻轉選取符號面向、<kbd>Esc</kbd> 取消；<kbd>Ctrl+Z</kbd> 復原。</p>
         </div>
       </div>
     </section>
@@ -428,7 +433,7 @@ const PARALLEL_SPACING_PX = PARALLEL_SPACING_MM * PX_PER_MM;
 // two line colours (1 = reference coffee/orange ACI 30; 2 = second colour placeholder, change here when supplied)
 const LINE_COLORS = {
   1: { css: '#c56a18', darkCss: '#f2b45a', aci: '30', layer: 'SKETCH_LINES_1' },
-  2: { css: '#1f6feb', darkCss: '#8fc2ff', aci: '5',  layer: 'SKETCH_LINES_2' }
+  2: { css: '#1f5fe0', darkCss: '#8fc2ff', aci: '5',  layer: 'SKETCH_LINES_2' }
 };
 const SNAP_R = 18;   // endpoint / T-junction snap radius in canvas px (~94 mm)
 
@@ -1557,7 +1562,7 @@ function cloneEditObject(){
   if(!S.edit) return null;
   return {
     lines: S.edit.lines.map(L => ({ p0:[L.p0[0], L.p0[1]], p1:[L.p1[0], L.p1[1]], color: L.color || 1 })),
-    syms: S.edit.syms.map(sy => ({ fam:sy.fam, host:sy.host, t:sy.t }))
+    syms: S.edit.syms.map(sy => ({ fam:sy.fam, host:sy.host, t:sy.t, flip: !!sy.flip }))
   };
 }
 function pushUndo(){
@@ -1659,7 +1664,7 @@ function placeSymbolOnLine(fam, near){
 function handleEditorDrop(payload, x, y){
   if(!S.edit) return false;
   const fam = payload.startsWith('sym:') ? payload.slice(4) : payload;
-  if(!VALVE_TEMPLATES[fam]) return false;
+  if(!isSymbolType(fam)) return false;
   const near = findNearestLine(x, y, 60);
   if(!near){ toast('請把圖案拖到線段附近'); return false; }
   pushUndo();
@@ -1714,6 +1719,69 @@ function snapIsoDir(origin, x, y, marginDeg){
     return [origin[0] + Math.cos(r)*len, origin[1] + Math.sin(r)*len];
   }
   return [x, y];
+}
+/* ---------- additional reference symbols (from 測試1.dxf), template mm (screen y down) ---------- */
+const EXTRA_SYMBOLS = {
+  triangle: {
+    lines: [
+      [[-74.2, 24.9], [43.0, -42.8]],
+      [[43.0, -42.8], [74.2, 42.9]],
+      [[74.2, 42.9], [-74.2, 24.9]]
+    ],
+    ellipses: [], texts: [], baseAxis: 150, mode: 'directed'
+  },
+  box: {
+    lines: [
+      [[-58.6, 69.9], [58.6, 137.6]],
+      [[-58.6, -137.6], [58.6, -69.9]],
+      [[0.0, 103.7], [58.6, -69.9]],
+      [[-58.6, 69.9], [-58.6, -137.6]],
+      [[58.6, -69.9], [58.6, 137.6]],
+      [[-58.6, -137.6], [0.0, 103.7]]
+    ],
+    ellipses: [], texts: [], baseAxis: 90, mode: 'undirected'
+  },
+  gaugeKg: {
+    lines: [[[0.0, 151.4], [0.0, 86.2]]],
+    ellipses: [{mx:0.0, my:86.2, ratio:0.8728}],
+    texts: [{text:'kg', x:-30.0, y:47.0, angle:-30}],
+    mode: 'fixed'
+  },
+  gaugeC: {
+    lines: [[[0.0, 151.4], [0.0, 86.2]]],
+    ellipses: [{mx:0.0, my:86.2, ratio:0.8728}],
+    texts: [{text:'℃', x:-31.0, y:47.6, angle:-30}],
+    mode: 'fixed'
+  }
+};
+function isSymbolType(t){ return !!VALVE_TEMPLATES[t] || !!EXTRA_SYMBOLS[t]; }
+function symbolPrimitives(sy, cx, cy, hostAngleDeg, flip){
+  // returns mm templates rotated appropriately (screen coords, relative to centre)
+  const t = String(sy.fam);
+  if(VALVE_TEMPLATES[t]){
+    return { lines: VALVE_TEMPLATES[t].lines, ellipses: VALVE_TEMPLATES[t].ellipses, texts: [] };
+  }
+  const sp = EXTRA_SYMBOLS[t]; if(!sp) return null;
+  let rot = 0;
+  if(sp.mode === 'directed'){ rot = hostAngleDeg - sp.baseAxis + (flip ? 180 : 0); }
+  else if(sp.mode === 'undirected'){ rot = hostAngleDeg - sp.baseAxis; }
+  const rad = rot * Math.PI / 180, ca = Math.cos(rad), sa = Math.sin(rad);
+  const tf = (p) => { let x = p[0], y = p[1]; if(flip && sp.mode === 'undirected') x = -x; return [x*ca - y*sa, x*sa + y*ca]; };
+  const lines = sp.lines.map(([a,b]) => [tf(a), tf(b)]);
+  const ells = sp.ellipses.map(e => {
+    const mv = tf([e.mx, e.my]);
+    return { mx: mv[0], my: mv[1], ratio: e.ratio };
+  });
+  const texts = (sp.texts || []).map(tx => {
+    if(sp.mode === 'fixed'){
+      let x = tx.x, y = tx.y;
+      if(flip){ x = -x; }
+      return { text: tx.text, x, y, angle: tx.angle };
+    }
+    const p = tf([tx.x, tx.y]);
+    return { text: tx.text, x: p[0], y: p[1], angle: tx.angle + rot };
+  });
+  return { lines, ellipses: ells, texts };
 }
 function findSnapPoint(x, y, excludeLineIdx){
   if(!S.edit) return null;
@@ -1778,21 +1846,26 @@ function computeEditGeometry(){
       });
     }
   }
-  const symLines = [], symElls = [];
+  const symLines = [], symElls = [], outTexts = [];
   const tplSc = PX_PER_MM;
   for(const sy of syms){
     const L = lines[sy.host]; if(!L) continue;
     const f = lineFrame(L);
     const cx = L.p0[0] + f.ux*sy.t, cy = L.p0[1] + f.uy*sy.t;
-    const tpl = VALVE_TEMPLATES[sy.fam] || VALVE_TEMPLATES[90];
-    for(const ln of tpl.lines){
+    const hostAngle = Math.atan2(f.uy, f.ux) * 180 / Math.PI;
+    const prim = symbolPrimitives(sy, cx, cy, hostAngle, !!sy.flip);
+    if(!prim) continue;
+    for(const ln of prim.lines){
       symLines.push({p0:[cx + ln[0][0]*tplSc, cy + ln[0][1]*tplSc], p1:[cx + ln[1][0]*tplSc, cy + ln[1][1]*tplSc]});
     }
-    for(const el of tpl.ellipses){
+    for(const el of prim.ellipses){
       symElls.push({center:[cx, cy], major:[el.mx*tplSc, el.my*tplSc], ratio:el.ratio});
     }
+    for(const tx of (prim.texts || [])){
+      outTexts.push({ text: tx.text, x: cx + tx.x*tplSc, y: cy + tx.y*tplSc, angle: tx.angle, heightMm: 70 });
+    }
   }
-  return { segments: outSegs, symLines, symEllipses: symElls, texts: [] };
+  return { segments: outSegs, symLines, symEllipses: symElls, texts: outTexts };
 }
 
 /* ============================================================
@@ -1841,6 +1914,15 @@ function buildDXF(segs, W, H, symbols, texts){
       if(prev) line(prev, pt, 'SKETCH_SYMBOLS');
       prev = pt;
     }
+  }
+  // gauge labels (kg / ℃) are part of the symbol: valid R12 TEXT on the symbol layer
+  for(let i=0;i<(texts || []).length;i++){
+    const t = texts[i];
+    add(0,'TEXT'); add(8,'SKETCH_SYMBOLS');
+    add(10, num(X(t.x))); add(20, num(Y(t.y))); add(30,'0.000');
+    add(40, num(t.heightMm || 70)); add(1, t.text);
+    let rot = -t.angle; while(rot < 0) rot += 360; while(rot >= 360) rot -= 360;
+    add(50, num(rot));
   }
   add(0,'ENDSEC');
   add(0,'EOF');
@@ -1911,6 +1993,15 @@ function draw(){
       if(k===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
     }
     ctx.stroke();
+  }
+  if(geo.texts && geo.texts.length){
+    ctx.fillStyle = mode === 'lines' ? '#ffd08a' : '#c56a18';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for(const t of geo.texts){
+      ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(t.angle * Math.PI / 180);
+      ctx.font = '700 ' + ((t.heightMm || 70) * PX_PER_MM * 1.05).toFixed(1) + 'px "Segoe UI","Arial Narrow",Arial,sans-serif';
+      ctx.fillText(t.text, 0, 0); ctx.restore();
+    }
   }
   if(mode === 'edit' && S.edit){
     ctx.lineCap = 'round';
@@ -2098,7 +2189,7 @@ function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;',
 function exportDXF(){
   const geo = computeEditGeometry();
   if(!geo.segments.length) return;
-  const dxf = buildDXF(geo.segments, S.outW || S.W, S.outH || S.H, {lines:geo.symLines, ellipses:geo.symEllipses});
+  const dxf = buildDXF(geo.segments, S.outW || S.W, S.outH || S.H, {lines:geo.symLines, ellipses:geo.symEllipses}, geo.texts);
   const blob = new Blob([dxf], {type:'application/dxf;charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2192,7 +2283,9 @@ function init(){
     const ORANGE = '#c56a18';
     document.querySelectorAll('#editorBar .tool-btn[data-sym]').forEach(el => {
       const cv2 = el.querySelector('canvas'); if(!cv2) return;
-      const tpl = VALVE_TEMPLATES[el.dataset.sym]; if(!tpl) return;
+      const key = el.dataset.sym;
+      const tpl = VALVE_TEMPLATES[key] ? {lines: VALVE_TEMPLATES[key].lines, ellipses: VALVE_TEMPLATES[key].ellipses.map(e=>({mx:e.mx,my:e.my,ratio:e.ratio})), texts: []} : EXTRA_SYMBOLS[key];
+      if(!tpl) return;
       const ctx2 = cv2.getContext('2d'); const cw = cv2.width, ch = cv2.height;
       ctx2.clearRect(0,0,cw,ch);
       let xs = [], ys = [];
@@ -2215,6 +2308,15 @@ function init(){
           if(k===0) ctx2.moveTo(q[0], q[1]); else ctx2.lineTo(q[0], q[1]);
         }
         ctx2.stroke();
+      }
+      if(tpl.texts && tpl.texts.length){
+        ctx2.fillStyle = ORANGE; ctx2.textAlign = 'center'; ctx2.textBaseline = 'middle';
+        ctx2.font = '700 12px "Segoe UI",Arial,sans-serif';
+        for(const tx of tpl.texts){
+          const q = px(tx.x, tx.y);
+          ctx2.save(); ctx2.translate(q[0], q[1]); ctx2.rotate((tx.angle || 0) * Math.PI / 180);
+          ctx2.fillText(tx.text, 0, 0); ctx2.restore();
+        }
       }
     });
   })();
@@ -2449,6 +2551,14 @@ function init(){
     if(key.toLowerCase() === 'l' && !e.ctrlKey && !e.metaKey && !e.altKey){
       e.preventDefault(); toggleDrawTool(); return;
     }
+    if(key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && S.sel && S.sel.type === 'sym' && S.edit.syms[S.sel.index]){
+      e.preventDefault();
+      pushUndo();
+      const sy = S.edit.syms[S.sel.index];
+      sy.flip = !sy.flip;
+      draw(); toast('已翻轉符號面向');
+      return;
+    }
     if(key === 'Escape'){
       S.tool = null; S.drawStart = null; S.previewLine = null; S.sel = null; S.snapMark = null;
       updatePaletteSelection(); draw(); return;
@@ -2501,7 +2611,7 @@ window.__sketchDebug = {
       stages: window.__sketchDebug.lastStages
     };
   },
-  dxf: () => { const g = computeEditGeometry(); return buildDXF(g.segments, S.outW || S.W, S.outH || S.H, {lines:g.symLines, ellipses:g.symEllipses}); },
+  dxf: () => { const g = computeEditGeometry(); return buildDXF(g.segments, S.outW || S.W, S.outH || S.H, {lines:g.symLines, ellipses:g.symEllipses}, g.texts); },
   editDrop: (payload, x, y) => handleEditorDrop(payload, x, y),
   handles: () => ({ sens:$('rngSens'), thick:$('rngThick'), minLen:$('rngMinLen'), iso:$('chkIso') })
 };
