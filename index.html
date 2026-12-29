@@ -165,6 +165,19 @@
   .tips b{color:var(--ink);font-weight:700}
   .footnote{margin:18px 4px 0;font-size:12px;color:var(--faint);text-align:center}
 
+  .palette{display:flex;flex-direction:column;gap:8px}
+  .palette-item{
+    border:1px dashed var(--line-strong);border-radius:9px;padding:9px 11px;font-size:13px;font-weight:600;color:var(--ink);
+    background:var(--surface-2);cursor:grab;user-select:none;display:flex;align-items:center;gap:8px;
+  }
+  .palette-item:hover{border-color:var(--accent);background:var(--accent-soft)}
+  .palette-item:active{cursor:grabbing}
+  .palette-item::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--accent);flex:0 0 auto;transform:rotate(45deg)}
+  .text-input{
+    width:100%;border:1px solid var(--line-strong);border-radius:9px;padding:9px 11px;font-size:14px;color:var(--ink);
+    background:#fff;outline:none;
+  }
+  .text-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(194,71,31,.12)}
   .toast{
     position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);background:var(--ink);color:#fff;font-size:13.5px;font-weight:600;
     padding:11px 16px;border-radius:10px;box-shadow:0 14px 30px -12px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50;
@@ -235,9 +248,11 @@
             <button type="button" data-view="photo" role="tab" aria-selected="false">原圖</button>
             <button type="button" data-view="overlay" role="tab" aria-selected="true">疊合</button>
             <button type="button" data-view="lines" role="tab" aria-selected="false">線段</button>
+            <button type="button" data-view="edit" role="tab" aria-selected="false">編輯</button>
           </div>
           <div class="stats">
             <span class="stat accent">線段 <b id="statCount">0</b> 條</span>
+            <span class="stat" id="statSym" hidden>符號 <b id="symCount">0</b> 個</span>
             <span class="stat" id="statTime">— ms</span>
             <span class="stat" id="statDim">—</span>
           </div>
@@ -267,6 +282,23 @@
             </button>
           </div>
         </div>
+      </section>
+
+      <section class="panel card" id="editPanel">
+        <div class="panel-title">編輯工具</div>
+        <p class="help" style="margin:0 0 10px">切到「編輯」模式後，把下方圖案或尺寸拖到畫布上的線段附近，程式會自動吸附、留缺口、延長管線。</p>
+        <div class="palette">
+          <div class="palette-item" draggable="true" data-sym="auto">閥門（依管線面向）</div>
+          <div class="palette-item" draggable="true" data-sym="vleft">垂直閥門（左型）</div>
+          <div class="palette-item" draggable="true" data-sym="vright">垂直閥門（右型）</div>
+        </div>
+        <div class="field" style="margin-top:14px">
+          <label for="txtDim" style="display:block;margin-bottom:6px">尺寸數字（自行輸入）</label>
+          <input type="text" id="txtDim" class="text-input" placeholder="例：1880" inputmode="decimal">
+          <div class="palette-item dim-drag" draggable="true" id="dimDrag" style="margin-top:8px">拖放尺寸文字到線旁</div>
+        </div>
+        <button type="button" class="btn btn-soft" id="resetEditBtn" style="width:100%;margin-top:4px">清除新增／重設編輯</button>
+        <p class="help" style="margin-top:10px">自動比例：符號沿管軸 275.16 mm、缺口半長 103.75 mm、線端留 40 mm；文字高 80 mm、離線 40 mm、線端再留 30 mm；相鄰平行管線自動拉到 400 mm。</p>
       </section>
 
       <section class="panel card">
@@ -340,6 +372,26 @@ const N8 = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
 const GH_BITS = [8,4,2,16,1,32,64,128];
 const MAXDIM = 1600;
 
+/* ---- template-size / auto-layout constants (mm, converted to canvas px) ----
+   1 rectified px = 5.2 mm (from the earliest hand-drawing <-> CAD comparison) */
+const MM_PER_PX = 5.2;
+const PX_PER_MM = 1 / MM_PER_PX;
+const SYM_LEN_MM = 275.16;
+const SYM_LEN_PX = SYM_LEN_MM * PX_PER_MM;      // 52.92 px
+const SYM_HALF_PX = SYM_LEN_PX / 2;
+const GAP_HALF_MM = 0.377 * SYM_LEN_MM;          // 103.75 mm (reference gap ratio)
+const GAP_HALF_PX = GAP_HALF_MM * PX_PER_MM;
+const SYM_END_MARGIN_MM = 40;                    // line end beyond symbol half-length
+const SYM_END_MARGIN_PX = SYM_END_MARGIN_MM * PX_PER_MM;
+const TEXT_H_MM = 80;
+const TEXT_H_PX = TEXT_H_MM * PX_PER_MM;
+const TEXT_OFF_MM = 40;
+const TEXT_OFF_PX = TEXT_OFF_MM * PX_PER_MM;
+const TEXT_END_MARGIN_MM = 30;
+const TEXT_END_MARGIN_PX = TEXT_END_MARGIN_MM * PX_PER_MM;
+const PARALLEL_SPACING_MM = 400;                 // fixed centre spacing for dense parallel pipes
+const PARALLEL_SPACING_PX = PARALLEL_SPACING_MM * PX_PER_MM;
+
 const $ = id => document.getElementById(id);
 const S = {
   W:0, H:0,
@@ -354,7 +406,9 @@ const S = {
   hasImage:false,
   outW:0, outH:0,          // output (possibly rectified) coordinate space
   outCanvas:null,
-  isoInfo:null
+  isoInfo:null,
+  symbols:{lines:[], ellipses:[]},
+  edit:null
 };
 
 /* ============================================================
@@ -900,49 +954,19 @@ function snapSegments(segs, W, H, R = 8, projR = 5){
   return segs;
 }
 
-function detectLines(ratio, W, H, opt){
-  const N = W*H;
-  const sens = opt.sens;           // 0.14 .. 0.40
-  const thick = opt.thick;         // 0 .. 3
-  const minLen = opt.minLen;       // px at 1600px scale
-  const bd = Math.max(4, Math.round(Math.min(W,H)*0.004));
+function makeKeepMask(m, W, H, effThick){
+  let e = m;
+  for(let t=0; t<effThick; t++) e = erodeMask(e, W, H);
+  return filterComponents(e, W, H, 40);
+}
 
-  // 1) adaptive-depth binary mask (dark strokes relative to local paper)
-  const m = new Uint8Array(N);
-  for(let y=bd; y<H-bd; y++){
-    const row = y*W;
-    for(let x=bd; x<W-bd; x++){
-      if(ratio[row+x] > sens) m[row+x] = 1;
-    }
-  }
-  // 2-3) thickness filter + drop tiny blobs (dash fragments of the printed grid)
-  // thickness = 1 is "auto": if the photo has thin pen strokes (e.g. a wide
-  // landscape shot where strokes are only 1-2px), erosion would destroy them,
-  // so automatically fall back to no-erosion filtering.
-  let keep;
-  let effThick = thick;
-  if(thick === 0){
-    keep = filterComponents(m, W, H, 40);
-  } else if(thick === 1){
-    const e1 = erodeMask(m, W, H);
-    const k1 = filterComponents(e1, W, H, 40);
-    const ce = sumBits(e1), ck = sumBits(k1);
-    if(ce === 0 || (ck / ce) < 0.30){
-      effThick = 0;
-      keep = filterComponents(m, W, H, 40);
-    } else {
-      keep = k1;
-    }
-  } else {
-    let e = m;
-    for(let t=0; t<thick; t++) e = erodeMask(e, W, H);
-    keep = filterComponents(e, W, H, 40);
-  }
-  // 4) skeleton + spur pruning
+function detectCore(m, W, H, minLen, effThick){
+  const keep = makeKeepMask(m, W, H, effThick);
+  // skeleton + spur pruning
   const skel = keep.slice();
   thinGH(skel, W, H);
   pruneSpurs(skel, W, H, 15);
-  // 5) graph tracing -> polylines -> straight pieces
+  // graph tracing -> polylines -> straight pieces
   const edges = extractEdges(skel, W, H);
   const cands = [];
   for(let ei=0; ei<edges.length; ei++){
@@ -969,12 +993,12 @@ function detectLines(ratio, W, H, opt){
     const s = makeSeg(cands[i]);
     if(s && s.len >= 8) segs.push(s);
   }
-  // 6) merge collinear / bridged pieces
+  // merge collinear / bridged pieces
   const preMerge = segs.length;
   segs = mergeSegments(segs, keep, W, H);
   const postMerge = segs.length;
-  // 7) final filter: minimum length + straightness
-  //    short pieces are kept only when they connect two long segments (small real edges at corners)
+  // final filter: minimum length + straightness;
+  // short pieces are kept only when they connect two long segments (small real edges at corners)
   const primary = [];
   const shortC = [];
   for(let i=0;i<segs.length;i++){
@@ -1002,16 +1026,63 @@ function detectLines(ratio, W, H, opt){
   }
   let out = primary;
   const preSnap = out.length;
-  window.__sketchDebug.lastStages = { mask: sumBits(m), keep: sumBits(keep), skel: sumBits(skel), edges: edges.length, cands: cands.length, preMerge, postMerge, preSnap, out: out.length, effThick };
-  // 8) tidy corners and T junctions
+  // tidy corners and T junctions
   out = snapSegments(out, W, H);
   // drop tiny segments created by snapping and segments hugging the photo border/table edge
+  const bd = Math.max(4, Math.round(Math.min(W,H)*0.004));
   const edgeMargin = Math.max(bd + 10, Math.round(Math.min(W,H) * 0.035));
   out = out.filter(s => s.len >= Math.min(minLen, 20) && !nearBorder(s, W, H, edgeMargin));
   const rawOut = out.map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
-  // 9) isometric-plane angle correction (30° / 90° / 150° axes)
-  if(opt.iso && rawOut.length) return rectifyIsometric(rawOut, W, H, opt);
-  return {segs:rawOut, W, H, transform:null};
+  return {rawOut, keep, stages:{ mask: sumBits(m), keep: sumBits(keep), skel: sumBits(skel), edges: edges.length, cands: cands.length, preMerge, postMerge, preSnap, out: out.length, effThick }};
+}
+
+function isoInlierLength(segs, minLen){
+  if(!segs.length) return 0;
+  const minFit = Math.max(55, minLen*0.75);
+  const {phase} = estimateIsoPhase(segs, minFit);
+  let total = 0;
+  for(let i=0;i<segs.length;i++){
+    const s = segs[i];
+    const deg = Math.atan2(s.p1[1]-s.p0[1], s.p1[0]-s.p0[0]) * 180 / Math.PI;
+    const r = ((deg - phase) % 60 + 60) % 60;
+    if(Math.min(r, 60 - r) <= 10) total += s.len;
+  }
+  return total;
+}
+
+function detectLines(ratio, W, H, opt){
+  const N = W*H;
+  const sens = opt.sens;           // 0.14 .. 0.40
+  const thick = opt.thick;         // 0=off, 1=auto, 2-3=stronger
+  const minLen = opt.minLen;       // px at 1600px scale
+  const bd = Math.max(4, Math.round(Math.min(W,H)*0.004));
+
+  // 1) adaptive-depth binary mask (dark strokes relative to local paper)
+  const m = new Uint8Array(N);
+  for(let y=bd; y<H-bd; y++){
+    const row = y*W;
+    for(let x=bd; x<W-bd; x++){
+      if(ratio[row+x] > sens) m[row+x] = 1;
+    }
+  }
+  // 2) "auto" thickness: compare eroded (thick pen / dark grid) and raw (thin pen)
+  //    results, and keep the eroded result unless the thin mode explains
+  //    substantially more line length along isometric axes.
+  let best;
+  if(thick === 1){
+    const r1 = detectCore(m, W, H, minLen, 1);
+    const r0 = detectCore(m, W, H, minLen, 0);
+    const s1 = isoInlierLength(r1.rawOut, minLen);
+    const s0 = isoInlierLength(r0.rawOut, minLen);
+    best = (s0 > Math.max(s1 * 1.28, s1 + 120)) ? r0 : r1;
+  } else {
+    best = detectCore(m, W, H, minLen, thick);
+  }
+  window.__sketchDebug.lastStages = best.stages;
+  const rawOut = best.rawOut;
+  // 3) isometric-plane angle correction (30 / 90 / 150 axes)
+  if(opt.iso && rawOut.length) return rectifyIsometric(rawOut, W, H, opt, best.keep);
+  return {segs:rawOut, W, H, transform:null, symbols:{lines:[], ellipses:[]}};
 }
 
 /* ============================================================
@@ -1049,33 +1120,41 @@ function solve4x4(A, b){
 }
 
 function estimateIsoPhase(segs, minFit){
-  let cx = 0, cy = 0, tw = 0;
-  for(let i=0;i<segs.length;i++){
-    const s = segs[i]; if(s.len < minFit) continue;
-    const ang = Math.atan2(s.p1[1]-s.p0[1], s.p1[0]-s.p0[0]);
-    const w = Math.min(s.len, 400);          // cap weight so one long border-ish line cannot dominate
-    cx += w * Math.cos(6*ang); cy += w * Math.sin(6*ang); tw += w;
-  }
-  if(tw <= 0) return {phase:30, weight:0};
   const norm60 = a => ((a % 60) + 60) % 60;
-  let phase = norm60((Math.atan2(cy, cx) / 6) * 180 / Math.PI);
-  // refine: use only segments close to the detected triad
+  const angOf = s => Math.atan2(s.p1[1]-s.p0[1], s.p1[0]-s.p0[0]) * 180 / Math.PI;
+  const axisDist = (deg, ph) => { const r = norm60(deg - ph); return Math.min(r, 60 - r); };
+  // 1) robust periodic mode search: find the triad phase (mod 60°) that best
+  //    explains the long segments.  Outliers (paper edges, table lines) form
+  //    their own angle clusters and do not win the vote.
+  let bestScore = -1, bestPhase = 30;
+  const inv2s2 = 1 / (2 * 6.0 * 6.0);       // gaussian sigma = 6°
+  for(let ph10 = 0; ph10 < 600; ph10 += 5){
+    const ph = ph10 / 10;
+    let sc = 0;
+    for(let i=0;i<segs.length;i++){
+      const s = segs[i];
+      if(s.len < minFit) continue;
+      const d = axisDist(angOf(s), ph);
+      sc += Math.min(s.len, 400) * Math.exp(-d*d*inv2s2);
+    }
+    if(sc > bestScore){ bestScore = sc; bestPhase = ph; }
+  }
+  // 2) refine with weighted circular mean of 6*angle over segments near that triad
+  let phase = bestPhase;
   for(let it=0; it<3; it++){
     let zx = 0, zy = 0, wsum = 0;
     for(let i=0;i<segs.length;i++){
       const s = segs[i]; if(s.len < minFit) continue;
-      const deg = Math.atan2(s.p1[1]-s.p0[1], s.p1[0]-s.p0[0]) * 180 / Math.PI;
-      let diff = norm60(norm60(deg) - phase);
-      if(diff > 30) diff -= 60;
-      if(Math.abs(diff) <= 7){
+      const deg = angOf(s);
+      if(axisDist(deg, phase) <= 7){
         const a6 = 6 * deg * Math.PI / 180;
         const w = Math.min(s.len, 400);
         zx += w * Math.cos(a6); zy += w * Math.sin(a6); wsum += w;
       }
     }
-    if(wsum > 0) phase = norm60((Math.atan2(zy, zx) / 6) * 180 / Math.PI);
+    if(wsum > 0) phase = norm60(Math.atan2(zy, zx) * 180 / (6 * Math.PI));
   }
-  return {phase, weight:tw};
+  return {phase, weight:bestScore};
 }
 
 function fitIsoTransform(segs, W, H, opt){
@@ -1086,15 +1165,21 @@ function fitIsoTransform(segs, W, H, opt){
   const c0 = Math.cos(delta), s0 = Math.sin(delta);
   const m0 = [c0, -s0, s0, c0];                    // regularisation target = pure rotation
   const dirs = [];
+  const angDeg = [];
   for(let i=0;i<segs.length;i++){
     const dx = segs[i].p1[0]-segs[i].p0[0], dy = segs[i].p1[1]-segs[i].p0[1];
     const L = Math.hypot(dx, dy) || 1;
     dirs.push([dx/L, dy/L]);
+    angDeg.push(Math.atan2(dy, dx) * 180 / Math.PI);
   }
+  // only segments already near one of the three isometric axes take part in the
+  // affine fit; paper edges / table lines / arbitrary scribbles are ignored
+  const norm60 = a => ((a % 60) + 60) % 60;
+  const inlier = angDeg.map(deg => { const r = norm60(deg - phase); return Math.min(r, 60 - r) <= 10.0; });
   const famOf = deg => ((Math.round((deg - 30) / 60) % 3) + 3) % 3;
-  let fam = dirs.map(v => famOf(Math.atan2(v[1], v[0]) * 180 / Math.PI + deltaDeg));
+  let fam = dirs.map((v, i) => famOf(angDeg[i] + deltaDeg));
   let totalW = 0;
-  for(let i=0;i<segs.length;i++) if(segs[i].len >= minFit) totalW += Math.min(segs[i].len, 400);
+  for(let i=0;i<segs.length;i++) if(inlier[i] && segs[i].len >= minFit) totalW += Math.min(segs[i].len, 400);
   const lam = Math.max(0.05, 0.001 * totalW);
   let m = m0.slice();
   for(let it=0; it<6; it++){
@@ -1102,7 +1187,7 @@ function fitIsoTransform(segs, W, H, opt){
     const b = [lam*m0[0], lam*m0[1], lam*m0[2], lam*m0[3]];
     for(let i=0;i<4;i++) A[i][i] += lam;
     for(let i=0;i<segs.length;i++){
-      if(segs[i].len < minFit) continue;
+      if(!inlier[i] || segs[i].len < minFit) continue;
       const w = Math.min(segs[i].len, 400);
       const vx = dirs[i][0], vy = dirs[i][1];
       const t = (30 + 60*fam[i]) * Math.PI / 180;
@@ -1115,7 +1200,7 @@ function fitIsoTransform(segs, W, H, opt){
     m = sol;
     let changed = false;
     const nf = dirs.map(v => famOf(Math.atan2(m[2]*v[0]+m[3]*v[1], m[0]*v[0]+m[1]*v[1]) * 180 / Math.PI));
-    for(let i=0;i<nf.length;i++) if(nf[i] !== fam[i]){ changed = true; break; }
+    for(let i=0;i<nf.length;i++) if(inlier[i] && nf[i] !== fam[i]){ changed = true; break; }
     if(!changed) break;
     fam = nf;
   }
@@ -1148,7 +1233,237 @@ function applyAffine(T, p){
   return [T.a*p[0] + T.b*p[1] + T.tx, T.c*p[0] + T.d*p[1] + T.ty];
 }
 
-function rectifyIsometric(segs, W, H, opt){
+/* ------------------------------------------------------------
+   Valve symbol (two opposing triangles + isometric ellipse)
+   Templates taken from the corrected reference DXF, converted to
+   screen coordinates (y down), relative to the symbol centre.
+   key = host pipe axis in rectified screen space (30 / 90 / 150°)
+   ------------------------------------------------------------ */
+const VALVE_TEMPLATES = {
+  90: {
+    lines: [
+      [[-58.6, 69.92], [58.6, 137.58]],
+      [[58.6, -69.91], [21.49, -25.64]],
+      [[-21.49, 25.64], [-58.6, 69.92]],
+      [[58.6, 137.58], [21.49, 50.46]],
+      [[-21.49, -50.46], [-58.6, -137.58]],
+      [[-58.6, -137.58], [58.6, -69.91]]
+    ],
+    ellipses: [{mx:-27.82, my:-48.18, ratio:0.5774}],
+    axisExtent: 275.16
+  },
+  150: {
+    lines: [
+      [[-31.25, 85.7], [-148.45, 18.04]],
+      [[148.44, -18.04], [31.25, -85.71]],
+      [[31.25, -85.71], [11.46, -31.44]],
+      [[-11.46, 31.43], [-31.25, 85.7]],
+      [[-148.45, 18.04], [-54.45, 6.61]],
+      [[54.44, -6.62], [148.44, -18.04]]
+    ],
+    ellipses: [{mx:55.64, my:0, ratio:0.5774}],
+    axisExtent: 275.16
+  },
+  30: {
+    lines: [
+      [[31.25, 85.7], [148.45, 18.04]],
+      [[-148.44, -18.04], [-31.25, -85.71]],
+      [[-31.25, -85.71], [-11.46, -31.44]],
+      [[11.46, 31.43], [31.25, 85.7]],
+      [[148.45, 18.04], [54.45, 6.61]],
+      [[-54.44, -6.62], [-148.44, -18.04]]
+    ],
+    ellipses: [{mx:-55.64, my:0, ratio:0.5774}],
+    axisExtent: 275.16
+  }
+};
+// vertical mirror (right-hand face) of the 90° template
+VALVE_TEMPLATES['90m'] = {
+  lines: VALVE_TEMPLATES[90].lines.map(([a, b]) => [[-a[0], a[1]], [-b[0], b[1]]]),
+  ellipses: [{mx:27.82, my:-48.18, ratio:0.5774}],
+  axisExtent: 275.16
+};
+
+/* Detect hand-drawn "bow-tie / figure-8 on the pipe line" valve marks and
+   replace them with the clean reference symbol.  Works in rectified space,
+   sampling the source-space stroke mask through the inverse affine T. */
+function detectValveSymbols(segs, keep, T, srcW, srcH, outW, outH){
+  const empty = {segs: segs, lines: [], ellipses: []};
+  if(!keep || !T || !segs.length) return empty;
+  const det = T.a*T.d - T.b*T.c;
+  if(Math.abs(det) < 1e-9) return empty;
+  const ia = T.d/det, ib = -T.b/det, ic = -T.c/det, id = T.a/det;
+  const ink = (x, y) => {
+    const dx = x - T.tx, dy = y - T.ty;
+    const xi = Math.round(ia*dx + ib*dy), yi = Math.round(ic*dx + id*dy);
+    if(xi < 0 || xi >= srcW || yi < 0 || yi >= srcH) return 0;
+    return keep[yi*srcW + xi];
+  };
+
+  const all = [];
+  const outer = p => p[0] < outW*0.12 || p[0] > outW*0.88 || p[1] < outH*0.12 || p[1] > outH*0.88;
+  for(let si = 0; si < segs.length; si++){
+    const s = segs[si];
+    if(s.len < 90) continue;
+    const midx0 = (s.p0[0]+s.p1[0])/2, midy0 = (s.p0[1]+s.p1[1])/2;
+    if(outer([midx0, midy0])) continue;        // paper edge / table edge lines are not pipes
+    const ux = (s.p1[0]-s.p0[0])/s.len, uy = (s.p1[1]-s.p0[1])/s.len;
+    const nx = -uy, ny = ux;
+    let ang = Math.atan2(uy, ux) * 180 / Math.PI;
+    ang = ((ang % 180) + 180) % 180;
+    let fam = 90, bestD = 1e9;
+    for(const t of [30, 90, 150]){
+      const d = Math.min(Math.abs(ang - t), 180 - Math.abs(ang - t));
+      if(d < bestD){ bestD = d; fam = t; }
+    }
+    if(bestD > 4) continue;
+
+    const ext = Math.min(55, Math.max(22, s.len*0.18));
+    const tA = -ext, tB = s.len + ext;
+    const step = 2;
+    const nS = Math.floor((tB - tA)/step) + 1;
+    const ts = new Float32Array(nS), sm = new Float32Array(nS), mins = new Float32Array(nS);
+    for(let k = 0; k < nS; k++){
+      const tc = tA + k*step; ts[k] = tc;
+      let L = 0, R = 0;
+      for(let o = -22; o <= 22; o += 2){
+        const bx = s.p0[0] + ux*(tc + o), by = s.p0[1] + uy*(tc + o);
+        for(let d = 8; d <= 42; d += 2){
+          L += ink(bx + nx*d, by + ny*d);
+          R += ink(bx - nx*d, by - ny*d);
+        }
+      }
+      mins[k] = Math.min(L, R);
+    }
+    // smooth the "ink on both sides of the line" profile
+    for(let k = 0; k < nS; k++){
+      let acc = 0, cnt = 0;
+      for(let j = Math.max(0, k-4); j <= Math.min(nS-1, k+4); j++){ acc += mins[j]; cnt++; }
+      sm[k] = acc / cnt;
+    }
+    const TH = 14;
+    const peaks = [];
+    for(let k = 2; k < nS-2; k++){
+      if(sm[k] > TH && sm[k] >= sm[k-1] && sm[k] >= sm[k+1] && sm[k] >= sm[k-2] && sm[k] >= sm[k+2]){
+        peaks.push({k, score: sm[k], tc: ts[k]});
+      }
+    }
+    peaks.sort((a, b) => b.score - a.score);
+    const chosen = [];
+    for(const pk of peaks){
+      if(chosen.every(c => Math.abs(c.tc - pk.tc) > 50)) chosen.push(pk);
+    }
+    for(const pk of chosen){
+      // measure local extent of the mark along the line
+      const thr = Math.max(5, pk.score*0.45);
+      let kL = pk.k, kR = pk.k;
+      while(kL > 0 && sm[kL-1] > thr) kL--;
+      while(kR < nS-1 && sm[kR+1] > thr) kR++;
+      if(kR - kL < 3) continue;
+      const rawExtent = (ts[kR] - ts[kL]) + step;
+      if(rawExtent > 140) continue;        // long plateau = parallel pipe bundle / crossing, not a compact valve mark
+      const tc = (ts[kL] + ts[kR]) / 2;
+      const symbolLen = Math.max(44, Math.min(120, rawExtent));
+      const cx = s.p0[0] + ux*tc, cy = s.p0[1] + uy*tc;
+      // reject pipe corners / T junctions / crossings / parallel-line bundles
+      let bad = false;
+      for(let j = 0; j < segs.length && !bad; j++){
+        if(j === si) continue;
+        const t2 = segs[j];
+        for(const ep of [t2.p0, t2.p1]){
+          if(Math.hypot(ep[0]-cx, ep[1]-cy) < 34){ bad = true; break; }
+        }
+        if(bad) break;
+        const dx = t2.p1[0]-t2.p0[0], dy = t2.p1[1]-t2.p0[1];
+        const L2 = Math.hypot(dx, dy); if(L2 < 1) continue;
+        const vx = cx - t2.p0[0], vy = cy - t2.p0[1];
+        const u2 = (vx*dx + vy*dy) / L2;
+        if(u2 > 6 && u2 < L2 - 6){
+          const dist = Math.abs(vx*dy - vy*dx) / L2;
+          if(dist < 16){ bad = true; break; }
+        }
+        // a neighbouring parallel line nearby (bundled pipes) -> ambiguous, skip
+        if(t2.len >= 80){
+          const dotP = Math.abs((ux*dx + uy*dy) / L2);
+          if(dotP > 0.995){
+            const midx = (t2.p0[0]+t2.p1[0])/2, midy = (t2.p0[1]+t2.p1[1])/2;
+            const perp = Math.abs((midx - s.p0[0])*(-uy) + (midy - s.p0[1])*ux);
+            if(perp < 34){
+              const a2 = ((t2.p0[0]-s.p0[0])*ux + (t2.p0[1]-s.p0[1])*uy);
+              const b2 = ((t2.p1[0]-s.p0[0])*ux + (t2.p1[1]-s.p0[1])*uy);
+              const lo = Math.min(a2,b2), hi = Math.max(a2,b2);
+              if(hi > tc - 45 && lo < tc + 45){ bad = true; break; }
+            }
+          }
+        }
+      }
+      if(bad) continue;
+      all.push({si, fam, tc, cx, cy, symbolLen, score: pk.score});
+    }
+  }
+  if(!all.length) return empty;
+
+  // remove duplicate detections (e.g. same mark seen on two collinear host pieces)
+  all.sort((a, b) => b.score - a.score);
+  const syms = [];
+  for(const c of all){
+    if(syms.every(o => Math.hypot(o.cx - c.cx, o.cy - c.cy) > 36)) syms.push(c);
+  }
+
+  // build clean reference symbols and trim host lines around them
+  const symLines = [], symElls = [];
+  for(const c of syms){
+    const tpl = VALVE_TEMPLATES[c.fam];
+    if(!tpl) continue;
+    const sc = PX_PER_MM;        // template real size (mm) -> canvas px, never scaled to hand mark
+    for(const ln of tpl.lines){
+      symLines.push({
+        p0: [c.cx + ln[0][0]*sc, c.cy + ln[0][1]*sc],
+        p1: [c.cx + ln[1][0]*sc, c.cy + ln[1][1]*sc]
+      });
+    }
+    for(const el of tpl.ellipses){
+      symElls.push({center: [c.cx, c.cy], major: [el.mx*sc, el.my*sc], ratio: el.ratio});
+    }
+  }
+  const outSegs = [];
+  for(let si = 0; si < segs.length; si++){
+    const s = segs[si];
+    const cuts = [];
+    for(const c of syms){
+      if(c.si !== si) continue;
+      const half = GAP_HALF_PX;
+      cuts.push([c.tc - half, c.tc + half]);
+    }
+    cuts.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for(const cv of cuts){
+      if(merged.length && cv[0] <= merged[merged.length-1][1]) merged[merged.length-1][1] = Math.max(merged[merged.length-1][1], cv[1]);
+      else merged.push([cv[0], cv[1]]);
+    }
+    const ux = (s.p1[0]-s.p0[0])/s.len, uy = (s.p1[1]-s.p0[1])/s.len;
+    let cur = 0;
+    const pieces = [];
+    for(const cv of merged){
+      const a = Math.max(0, cv[0]), b = Math.min(s.len, cv[1]);
+      if(a > cur) pieces.push([cur, a]);
+      cur = Math.max(cur, b);
+    }
+    if(cur < s.len) pieces.push([cur, s.len]);
+    for(const pc of pieces){
+      const L = pc[1] - pc[0];
+      if(L < 8) continue;
+      outSegs.push({
+        p0: [s.p0[0] + ux*pc[0], s.p0[1] + uy*pc[0]],
+        p1: [s.p0[0] + ux*pc[1], s.p0[1] + uy*pc[1]],
+        len: L
+      });
+    }
+  }
+  return {segs: outSegs, lines: symLines, ellipses: symElls};
+}
+
+function rectifyIsometric(segs, W, H, opt, keep){
   const fit = fitIsoTransform(segs, W, H, opt);
   const T = fit.T;
   // transformed candidates with deviation from their nearest isometric axis
@@ -1196,8 +1511,12 @@ function rectifyIsometric(segs, W, H, opt){
     s.p1 = [mx + ux*L/2, my + uy*L/2];
     s.len = L;
   }
+  const finalSegs = rect.filter(s => s.len > 1).map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
+  let symRes = {segs: finalSegs, lines: [], ellipses: []};
+  if(keep && finalSegs.length) symRes = detectValveSymbols(finalSegs, keep, T, W, H, fit.W2, fit.H2);
   return {
-    segs: rect.filter(s => s.len > 1).map(s => ({p0:s.p0, p1:s.p1, len:s.len})),
+    segs: symRes.segs,
+    symbols: {lines: symRes.lines, ellipses: symRes.ellipses},
     W: fit.W2, H: fit.H2, transform: T,
     phase: fit.phase, deltaDeg: fit.deltaDeg
   };
@@ -1234,25 +1553,222 @@ function nearBorder(s, W, H, margin){
 /* ============================================================
    DXF writer (AutoCAD R12 ASCII, unitless coordinates)
    ============================================================ */
-function buildDXF(segs, W, H){
+/* ============================================================
+   Interactive edit layer: user-placed valve symbols + dimension text,
+   with automatic gap / line extension / 400 mm parallel spacing.
+   ============================================================ */
+function lineFrame(L){
+  const dx = L.p1[0]-L.p0[0], dy = L.p1[1]-L.p0[1];
+  const len = Math.hypot(dx, dy) || 1e-6;
+  return { ux: dx/len, uy: dy/len, len, nx: -dy/len, ny: dx/len, ang: Math.atan2(dy, dx) };
+}
+function textWidthPx(text){ return Math.max(1, String(text).length) * TEXT_H_PX * 0.62; }
+function nearestPointOnLine(L, x, y){
+  const f = lineFrame(L);
+  let t = (x - L.p0[0])*f.ux + (y - L.p0[1])*f.uy;
+  t = Math.max(0, Math.min(f.len, t));
+  const px = L.p0[0] + f.ux*t, py = L.p0[1] + f.uy*t;
+  return {t, px, py, dist: Math.hypot(x-px, y-py), f};
+}
+function findNearestLine(x, y, maxDist){
+  if(!S.edit || !S.edit.lines.length) return null;
+  let best = null;
+  for(let i=0;i<S.edit.lines.length;i++){
+    const n = nearestPointOnLine(S.edit.lines[i], x, y);
+    if(n.dist <= maxDist && (!best || n.dist < best.dist)) best = Object.assign({i}, n);
+  }
+  return best;
+}
+function famForHost(symType, hostLine){
+  if(symType === 'vleft') return '90';
+  if(symType === 'vright') return '90m';
+  const f = lineFrame(hostLine);
+  let a = Math.atan2(f.uy, f.ux) * 180 / Math.PI;
+  a = ((a % 180) + 180) % 180;
+  let best = 90, bd = 999;
+  for(const t of [30, 90, 150]){
+    const d = Math.min(Math.abs(a - t), 180 - Math.abs(a - t));
+    if(d < bd){ bd = d; best = t; }
+  }
+  return String(best);
+}
+function applyParallelSpacing(hostIdx){
+  const lines = S.edit.lines;
+  const HL = lines[hostIdx]; if(!HL) return false;
+  const hf = lineFrame(HL);
+  const nx = hf.nx, ny = hf.ny;
+  const qH = HL.p0[0]*nx + HL.p0[1]*ny;
+  const proj = L => [L.p0[0]*hf.ux + L.p0[1]*hf.uy, L.p1[0]*hf.ux + L.p1[1]*hf.uy];
+  const hp = proj(HL); const hmin = Math.min(hp[0], hp[1]), hmax = Math.max(hp[0], hp[1]);
+  const group = [];
+  for(let i=0;i<lines.length;i++){
+    const L = lines[i]; const f = lineFrame(L);
+    if(Math.abs(hf.ux*f.ux + hf.uy*f.uy) < Math.cos(2.5*Math.PI/180)) continue;
+    const q = L.p0[0]*nx + L.p0[1]*ny;
+    if(Math.abs(q - qH) > PARALLEL_SPACING_PX * 8) continue;
+    const p = proj(L); const lo = Math.min(p[0], p[1]), hi = Math.max(p[0], p[1]);
+    if(hi < hmin + 5 || lo > hmax - 5) continue;
+    group.push({i, q});
+  }
+  if(group.length < 2 || group.length > 14) return false;
+  group.sort((a,b) => a.q - b.q);
+  let tooClose = false;
+  for(let k=1;k<group.length;k++) if(group[k].q - group[k-1].q < PARALLEL_SPACING_PX - 0.5) tooClose = true;
+  if(!tooClose) return false;
+  const center = (group[0].q + group[group.length-1].q) / 2;
+  for(let k=0;k<group.length;k++){
+    const g = group[k]; const L = lines[g.i];
+    const target = center + (k - (group.length-1)/2) * PARALLEL_SPACING_PX;
+    const dq = target - g.q;
+    L.p0 = [L.p0[0] + nx*dq, L.p0[1] + ny*dq];
+    L.p1 = [L.p1[0] + nx*dq, L.p1[1] + ny*dq];
+  }
+  return true;
+}
+function handleEditorDrop(payload, x, y){
+  if(!S.edit) return false;
+  const isText = payload.startsWith('text:');
+  const near = findNearestLine(x, y, isText ? 80 : 60);
+  if(!near){ toast(isText ? '請把尺寸拖到線段附近' : '請把圖案拖到線段附近'); return false; }
+  if(isText){
+    const text = payload.slice(5).trim();
+    if(!text){ toast('請先輸入尺寸數字'); return false; }
+    const side = ((x - near.px)*near.f.nx + (y - near.py)*near.f.ny) >= 0 ? 1 : -1;
+    S.edit.texts.push({ text, host: near.i, t: near.t, side });
+    toast('已加入尺寸「' + text + '」，管線已自動延長');
+  } else {
+    const moved = applyParallelSpacing(near.i);
+    const fam = famForHost(payload, S.edit.lines[near.i]);
+    S.edit.syms.push({ fam, host: near.i, t: near.t });
+    if(moved) toast('已吸附閥門符號，相鄰平行管線已自動排成 400 mm 間距');
+    else toast('已把閥門符號吸附到線上（缺口與線端延伸已自動調整）');
+  }
+  updateStats();
+  draw();
+  return true;
+}
+function computeEditGeometry(){
+  const es = (S.edit && S.edit.lines && S.edit.lines.length) ? S.edit : null;
+  const lines = es ? es.lines : (S.segs || []).map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]]}));
+  const syms = es ? es.syms : [];
+  const texts = es ? es.texts : [];
+  const outSegs = [], outTexts = [];
+  for(let i=0;i<lines.length;i++){
+    const L = lines[i]; const f = lineFrame(L);
+    let tStart = 0, tEnd = f.len; const cuts = [];
+    for(const sy of syms){
+      if(sy.host !== i) continue;
+      const ext = SYM_HALF_PX + SYM_END_MARGIN_PX;
+      tStart = Math.min(tStart, sy.t - ext);
+      tEnd = Math.max(tEnd, sy.t + ext);
+      cuts.push([sy.t - GAP_HALF_PX, sy.t + GAP_HALF_PX]);
+    }
+    for(const tx of texts){
+      if(tx.host !== i) continue;
+      const hw = textWidthPx(tx.text) / 2;
+      tStart = Math.min(tStart, tx.t - hw - TEXT_END_MARGIN_PX);
+      tEnd = Math.max(tEnd, tx.t + hw + TEXT_END_MARGIN_PX);
+    }
+    cuts.sort((a,b) => a[0] - b[0]);
+    const merged = [];
+    for(const c of cuts){
+      if(merged.length && c[0] <= merged[merged.length-1][1]) merged[merged.length-1][1] = Math.max(merged[merged.length-1][1], c[1]);
+      else merged.push([c[0], c[1]]);
+    }
+    let cur = tStart; const pieces = [];
+    for(const c of merged){
+      const a = Math.max(tStart, c[0]), b = Math.min(tEnd, c[1]);
+      if(b <= cur) continue;
+      if(a > cur) pieces.push([cur, a]);
+      cur = Math.max(cur, b);
+    }
+    if(cur < tEnd) pieces.push([cur, tEnd]);
+    for(const p of pieces){
+      if(p[1] - p[0] < 1) continue;
+      outSegs.push({
+        p0: [L.p0[0] + f.ux*p[0], L.p0[1] + f.uy*p[0]],
+        p1: [L.p0[0] + f.ux*p[1], L.p0[1] + f.uy*p[1]],
+        len: p[1] - p[0]
+      });
+    }
+    for(const tx of texts){
+      if(tx.host !== i) continue;
+      const cx = L.p0[0] + f.ux*tx.t + f.nx*tx.side*TEXT_OFF_PX;
+      const cy = L.p0[1] + f.uy*tx.t + f.ny*tx.side*TEXT_OFF_PX;
+      let deg = f.ang * 180 / Math.PI;
+      if(deg > 90 || deg < -90) deg += (deg > 90 ? -180 : 180);
+      outTexts.push({ text: tx.text, x: cx, y: cy, angle: deg });
+    }
+  }
+  const symLines = (S.symbols && S.symbols.lines ? S.symbols.lines.slice() : []);
+  const symElls = (S.symbols && S.symbols.ellipses ? S.symbols.ellipses.slice() : []);
+  if(es){
+    const tplSc = PX_PER_MM;
+    for(const sy of es.syms){
+      const L = lines[sy.host]; if(!L) continue;
+      const f = lineFrame(L);
+      const cx = L.p0[0] + f.ux*sy.t, cy = L.p0[1] + f.uy*sy.t;
+      const tpl = VALVE_TEMPLATES[sy.fam] || VALVE_TEMPLATES[90];
+      for(const ln of tpl.lines){
+        symLines.push({p0:[cx + ln[0][0]*tplSc, cy + ln[0][1]*tplSc], p1:[cx + ln[1][0]*tplSc, cy + ln[1][1]*tplSc]});
+      }
+      for(const el of tpl.ellipses){
+        symElls.push({center:[cx, cy], major:[el.mx*tplSc, el.my*tplSc], ratio:el.ratio});
+      }
+    }
+  }
+  return { segments: outSegs, symLines, symEllipses: symElls, texts: outTexts };
+}
+
+/* ============================================================
+   DXF writer (AutoCAD R12 ASCII, real mm coordinates)
+   ============================================================ */
+function buildDXF(segs, W, H, symbols, texts){
+  const sym = symbols || {lines:[], ellipses:[]};
+  const txt = texts || [];
   const L = [];
   const add = (code, val) => { L.push(String(code)); L.push(String(val)); };
   const num = v => Number(v).toFixed(3);
+  const X = v => v * MM_PER_PX;
+  const Y = v => (H - v) * MM_PER_PX;
   add(0,'SECTION'); add(2,'HEADER');
   add(9,'$ACADVER'); add(1,'AC1009');
+  add(9,'$INSUNITS'); add(70,'4');
   add(0,'ENDSEC');
   add(0,'SECTION'); add(2,'TABLES');
-  add(0,'TABLE'); add(2,'LAYER'); add(70,'2');
-  add(0,'LAYER'); add(2,'0'); add(70,'0'); add(62,'7'); add(6,'CONTINUOUS');
-  add(0,'LAYER'); add(2,'SKETCH_LINES'); add(70,'0'); add(62,'7'); add(6,'CONTINUOUS');
+  add(0,'TABLE'); add(2,'LAYER'); add(70,'4');
+  for(const [nm, col] of [['0','7'], ['SKETCH_LINES','7'], ['SKETCH_SYMBOLS','3'], ['SKETCH_TEXT','5']]){
+    add(0,'LAYER'); add(2,nm); add(70,'0'); add(62,col); add(6,'CONTINUOUS');
+  }
   add(0,'ENDTAB');
   add(0,'ENDSEC');
   add(0,'SECTION'); add(2,'ENTITIES');
   for(let i=0;i<segs.length;i++){
     const s = segs[i];
     add(0,'LINE'); add(8,'SKETCH_LINES');
-    add(10, num(s.p0[0])); add(20, num(H - s.p0[1])); add(30,'0.000');
-    add(11, num(s.p1[0])); add(21, num(H - s.p1[1])); add(31,'0.000');
+    add(10, num(X(s.p0[0]))); add(20, num(Y(s.p0[1]))); add(30,'0.000');
+    add(11, num(X(s.p1[0]))); add(21, num(Y(s.p1[1]))); add(31,'0.000');
+  }
+  for(let i=0;i<(sym.lines||[]).length;i++){
+    const s = sym.lines[i];
+    add(0,'LINE'); add(8,'SKETCH_SYMBOLS');
+    add(10, num(X(s.p0[0]))); add(20, num(Y(s.p0[1]))); add(30,'0.000');
+    add(11, num(X(s.p1[0]))); add(21, num(Y(s.p1[1]))); add(31,'0.000');
+  }
+  for(let i=0;i<(sym.ellipses||[]).length;i++){
+    const e = sym.ellipses[i];
+    add(0,'ELLIPSE'); add(8,'SKETCH_SYMBOLS');
+    add(10, num(X(e.center[0]))); add(20, num(Y(e.center[1]))); add(30,'0.000');
+    add(11, num(X(e.major[0]))); add(21, num(-X(e.major[1]))); add(31,'0.000');
+    add(40, Number(e.ratio).toFixed(4)); add(41,'0.000'); add(42,'6.283185307');
+  }
+  for(let i=0;i<txt.length;i++){
+    const t = txt[i];
+    add(0,'TEXT'); add(8,'SKETCH_TEXT');
+    add(10, num(X(t.x))); add(20, num(Y(t.y))); add(30,'0.000');
+    add(40, num(TEXT_H_MM)); add(1, t.text);
+    let rot = -t.angle; while(rot < 0) rot += 360; while(rot >= 360) rot -= 360;
+    add(50, num(rot));
   }
   add(0,'ENDSEC');
   add(0,'EOF');
@@ -1273,7 +1789,6 @@ function draw(){
   const mode = S.view;
   if(mode === 'lines'){
     ctx.fillStyle = '#0e1726'; ctx.fillRect(0,0,BW,BH);
-    // faint CAD grid
     const step = 50;
     ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(255,255,255,0.055)';
@@ -1283,32 +1798,55 @@ function draw(){
     ctx.stroke();
   } else {
     ctx.drawImage(base, 0, 0);
-    if(mode === 'overlay'){
-      ctx.fillStyle = 'rgba(255,253,248,0.30)';
-      ctx.fillRect(0,0,BW,BH);
-    }
+    ctx.fillStyle = mode === 'edit' ? 'rgba(255,253,248,0.42)' : 'rgba(255,253,248,0.30)';
+    ctx.fillRect(0,0,BW,BH);
   }
   if(mode === 'photo') return;
+  const geo = computeEditGeometry();
   const sc = Math.max(OW, OH) / 1600;
   const lw = 2.6 * Math.max(0.85, sc);
-  for(let i=0;i<S.segs.length;i++){
-    const s = S.segs[i];
-    ctx.lineCap = 'round';
-    if(mode === 'overlay'){
-      ctx.strokeStyle = 'rgba(255,253,248,0.85)';
-      ctx.lineWidth = lw + 3.2;
-      ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
-      ctx.strokeStyle = '#d8431b';
-      ctx.lineWidth = lw;
-      ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
-    } else {
+  ctx.lineCap = 'round';
+  for(const s of geo.segments){
+    if(mode === 'lines'){
       ctx.strokeStyle = '#eef2f8';
       ctx.lineWidth = lw;
       ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
-      // endpoints as little grips, similar to CAD
       ctx.fillStyle = '#ffb703';
       ctx.beginPath(); ctx.arc(s.p0[0], s.p0[1], lw*1.7, 0, Math.PI*2); ctx.fill();
       ctx.beginPath(); ctx.arc(s.p1[0], s.p1[1], lw*1.7, 0, Math.PI*2); ctx.fill();
+    } else {
+      ctx.strokeStyle = 'rgba(255,253,248,0.85)';
+      ctx.lineWidth = lw + 3.2;
+      ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
+      ctx.strokeStyle = mode === 'edit' ? '#1f6feb' : '#d8431b';
+      ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
+    }
+  }
+  const symCol = mode === 'lines' ? '#7ee0b8' : '#0f8a5f';
+  ctx.strokeStyle = symCol; ctx.lineWidth = lw;
+  for(const l of geo.symLines){
+    ctx.beginPath(); ctx.moveTo(l.p0[0], l.p0[1]); ctx.lineTo(l.p1[0], l.p1[1]); ctx.stroke();
+  }
+  for(const e of geo.symEllipses){
+    const mx = e.major[0], my = e.major[1], r = e.ratio;
+    const nx = -my * r, ny = mx * r;
+    ctx.beginPath();
+    for(let k=0;k<=48;k++){
+      const t = k/48 * Math.PI*2;
+      const x = e.center[0] + mx*Math.cos(t) + nx*Math.sin(t);
+      const y = e.center[1] + my*Math.cos(t) + ny*Math.sin(t);
+      if(k===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  }
+  if(geo.texts.length){
+    ctx.fillStyle = mode === 'lines' ? '#8fd3ff' : '#134a8e';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '600 ' + (TEXT_H_PX * 1.1).toFixed(1) + 'px "Segoe UI","Noto Sans TC",sans-serif';
+    for(const t of geo.texts){
+      ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(t.angle * Math.PI / 180);
+      ctx.fillText(t.text, 0, 0); ctx.restore();
     }
   }
 }
@@ -1347,7 +1885,7 @@ async function reprocess(){
   await new Promise(r => requestAnimationFrame(() => setTimeout(r, 20)));
   if(job !== S.job) return;
   const t0 = performance.now();
-  let res = {segs:[], W:S.W, H:S.H, transform:null, phase:null, deltaDeg:null};
+  let res = {segs:[], W:S.W, H:S.H, transform:null, phase:null, deltaDeg:null, symbols:{lines:[], ellipses:[]}};
   try {
     res = detectLines(S.ratio, S.W, S.H, currentOpts());
   } catch(err){
@@ -1357,6 +1895,8 @@ async function reprocess(){
   const ms = Math.round(performance.now() - t0);
   if(job !== S.job) return;
   S.segs = res.segs;
+  S.symbols = res.symbols || {lines:[], ellipses:[]};
+  S.edit = { lines: S.segs.map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]]})), syms: [], texts: [] };
   S.outW = res.W; S.outH = res.H;
   S.isoInfo = res.transform ? {phase:res.phase, deltaDeg:res.deltaDeg, T:res.transform} : null;
   S.outCanvas = res.transform ? buildTransformedImage(S.src, res.transform, res.W, res.H) : S.src;
@@ -1367,11 +1907,16 @@ async function reprocess(){
 }
 
 function updateStats(){
-  $('statCount').textContent = S.segs.length;
+  const geo = computeEditGeometry();
+  $('statCount').textContent = geo.segments.length;
+  const nSym = geo.symEllipses.length;
+  $('symCount').textContent = nSym;
+  $('statSym').hidden = nSym === 0;
   $('statTime').textContent = S.lastMs + ' ms';
-  $('statDim').textContent = (S.outW || S.W) + ' × ' + (S.outH || S.H) + ' px';
-  $('exportBtn').disabled = S.segs.length === 0 || S.busy;
-  $('noLines').classList.toggle('show', S.hasImage && S.segs.length === 0 && !S.busy);
+  const wmm = Math.round((S.outW || S.W) * MM_PER_PX), hmm = Math.round((S.outH || S.H) * MM_PER_PX);
+  $('statDim').textContent = wmm + ' × ' + hmm + ' mm';
+  $('exportBtn').disabled = geo.segments.length === 0 || S.busy;
+  $('noLines').classList.toggle('show', S.hasImage && geo.segments.length === 0 && !S.busy);
 }
 
 async function handleFile(file){
@@ -1408,6 +1953,8 @@ async function handleFile(file){
   S.baseName = (S.fileName.replace(/\.[^.]+$/, '') || 'sketch');
   S.segs = [];
   S.outW = S.W; S.outH = S.H; S.outCanvas = S.src; S.isoInfo = null;
+  S.symbols = {lines:[], ellipses:[]};
+  S.edit = null;
   S.view = 'overlay';
   $('fileMeta').innerHTML = '<b>' + escapeHtml(S.fileName) + '</b>　→　' + S.W + '×' + S.H + ' 處理尺寸';
   $('dropzone').hidden = true;
@@ -1420,8 +1967,9 @@ async function handleFile(file){
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 function exportDXF(){
-  if(!S.segs.length) return;
-  const dxf = buildDXF(S.segs, S.outW || S.W, S.outH || S.H);
+  const geo = computeEditGeometry();
+  if(!geo.segments.length) return;
+  const dxf = buildDXF(geo.segments, S.outW || S.W, S.outH || S.H, {lines:geo.symLines, ellipses:geo.symEllipses}, geo.texts);
   const blob = new Blob([dxf], {type:'application/dxf;charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1431,7 +1979,7 @@ function exportDXF(){
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
-  toast('已匯出 ' + S.segs.length + ' 條線段 → ' + S.baseName + '_lines.dxf');
+  toast('已匯出 ' + geo.segments.length + ' 條線段、' + geo.symEllipses.length + ' 個符號 → ' + S.baseName + '_lines.dxf');
 }
 
 let toastTimer = null;
@@ -1511,6 +2059,66 @@ function init(){
 
   // isometric angle correction toggle
   $('chkIso').addEventListener('change', () => { if(S.hasImage) scheduleReprocess(); });
+
+  // ---- editor: palette drag & drop onto canvas ----
+  const cv = $('canvas');
+  document.querySelectorAll('.palette-item').forEach(el => {
+    el.addEventListener('dragstart', e => {
+      let payload;
+      if(el.id === 'dimDrag'){
+        const v = $('txtDim').value.trim();
+        if(!v){ e.preventDefault(); toast('請先輸入尺寸數字'); return; }
+        payload = 'text:' + v;
+      } else {
+        payload = 'sym:' + el.dataset.sym;
+      }
+      e.dataTransfer.setData('text/plain', payload);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
+  });
+  cv.addEventListener('dragover', e => {
+    if(S.view === 'edit' && S.hasImage){ e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
+  });
+  cv.addEventListener('drop', e => {
+    if(S.view !== 'edit' || !S.hasImage) return;
+    e.preventDefault(); e.stopPropagation();
+    const payload = e.dataTransfer.getData('text/plain');
+    if(!payload) return;
+    const rect = cv.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * cv.width / rect.width;
+    const y = (e.clientY - rect.top) * cv.height / rect.height;
+    handleEditorDrop(payload, x, y);
+  });
+  // double-click removes a newly placed symbol / dimension text
+  cv.addEventListener('dblclick', e => {
+    if(S.view !== 'edit' || !S.edit) return;
+    const rect = cv.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * cv.width / rect.width;
+    const y = (e.clientY - rect.top) * cv.height / rect.height;
+    // dimension text
+    const geo = computeEditGeometry();
+    for(let i=0;i<geo.texts.length;i++){
+      const t = geo.texts[i];
+      if(Math.hypot(t.x - x, t.y - y) <= 34){
+        S.edit.texts.splice(i, 1); updateStats(); draw(); toast('已移除尺寸文字'); return;
+      }
+    }
+    // editor symbol centre
+    let best = -1, bd = 30;
+    for(let i=0;i<S.edit.syms.length;i++){
+      const sy = S.edit.syms[i]; const L = S.edit.lines[sy.host]; if(!L) continue;
+      const f = lineFrame(L);
+      const cx = L.p0[0] + f.ux*sy.t, cy = L.p0[1] + f.uy*sy.t;
+      const d = Math.hypot(cx - x, cy - y);
+      if(d < bd){ bd = d; best = i; }
+    }
+    if(best >= 0){ S.edit.syms.splice(best, 1); updateStats(); draw(); toast('已移除符號'); }
+  });
+  $('resetEditBtn').addEventListener('click', () => {
+    if(!S.hasImage) return;
+    S.edit = { lines: S.segs.map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]]})), syms: [], texts: [] };
+    updateStats(); draw(); toast('已清除新增的符號與尺寸');
+  });
 }
 
 /* debug hook for automated checks (harmless in production) */
@@ -1520,9 +2128,13 @@ window.__sketchDebug = {
     W: S.outW || S.W, H: S.outH || S.H, srcW: S.W, srcH: S.H,
     ms:S.lastMs, busy:S.busy, view:S.view, hasImage:S.hasImage,
     iso: $('chkIso').checked, isoInfo: S.isoInfo,
+    symbols: S.symbols,
+    edit: S.edit ? { lines: S.edit.lines, syms: S.edit.syms, texts: S.edit.texts } : null,
+    geoCounts: (() => { const g = computeEditGeometry(); return { segs: g.segments.length, syms: g.symEllipses.length, texts: g.texts.length }; })(),
     stages: window.__sketchDebug.lastStages
   }),
-  dxf: () => buildDXF(S.segs, S.outW || S.W, S.outH || S.H),
+  dxf: () => { const g = computeEditGeometry(); return buildDXF(g.segments, S.outW || S.W, S.outH || S.H, {lines:g.symLines, ellipses:g.symEllipses}, g.texts); },
+  editDrop: (payload, x, y) => handleEditorDrop(payload, x, y),
   handles: () => ({ sens:$('rngSens'), thick:$('rngThick'), minLen:$('rngMinLen'), iso:$('chkIso') })
 };
 

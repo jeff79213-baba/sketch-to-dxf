@@ -8,6 +8,9 @@ opencode-sk-*.json
 *.pem
 *.p12
 
+# 測試輸出
+測試輸出/
+
 # 系統檔案
 .DS_Store
 Thumbs.db
