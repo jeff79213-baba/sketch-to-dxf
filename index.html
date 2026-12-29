@@ -173,6 +173,11 @@
   .palette-item:hover{border-color:var(--accent);background:var(--accent-soft)}
   .palette-item:active{cursor:grabbing}
   .palette-item::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--accent);flex:0 0 auto;transform:rotate(45deg)}
+  .palette-item .pal-icon{flex:0 0 auto;background:transparent}
+  .palette-item span{line-height:1.35}
+  .palette-item small{font-weight:500;font-size:11.5px;color:var(--muted)}
+  .dim-drag{margin-top:8px}
+  .dim-drag::before{border-radius:50%;transform:none}
   .text-input{
     width:100%;border:1px solid var(--line-strong);border-radius:9px;padding:9px 11px;font-size:14px;color:var(--ink);
     background:#fff;outline:none;
@@ -287,10 +292,11 @@
       <section class="panel card" id="editPanel">
         <div class="panel-title">編輯工具</div>
         <p class="help" style="margin:0 0 10px">切到「編輯」模式後，把下方圖案或尺寸拖到畫布上的線段附近，程式會自動吸附、留缺口、延長管線。</p>
-        <div class="palette">
-          <div class="palette-item" draggable="true" data-sym="auto">閥門（依管線面向）</div>
-          <div class="palette-item" draggable="true" data-sym="vleft">垂直閥門（左型）</div>
-          <div class="palette-item" draggable="true" data-sym="vright">垂直閥門（右型）</div>
+        <div class="palette" id="valvePalette">
+          <div class="palette-item" draggable="true" data-sym="150"><canvas class="pal-icon" width="78" height="48"></canvas><span>3/4" 斜向 A 型<br><small>管軸 150°（左斜）</small></span></div>
+          <div class="palette-item" draggable="true" data-sym="30"><canvas class="pal-icon" width="78" height="48"></canvas><span>3/4" 斜向 B 型<br><small>管軸 30°（右斜）</small></span></div>
+          <div class="palette-item" draggable="true" data-sym="90"><canvas class="pal-icon" width="78" height="48"></canvas><span>2-1/2" 垂直左型<br><small>垂直管（左面向）</small></span></div>
+          <div class="palette-item" draggable="true" data-sym="90m"><canvas class="pal-icon" width="78" height="48"></canvas><span>2-1/2" 垂直右型<br><small>垂直管（右面向）</small></span></div>
         </div>
         <div class="field" style="margin-top:14px">
           <label for="txtDim" style="display:block;margin-bottom:6px">尺寸數字（自行輸入）</label>
@@ -298,7 +304,7 @@
           <div class="palette-item dim-drag" draggable="true" id="dimDrag" style="margin-top:8px">拖放尺寸文字到線旁</div>
         </div>
         <button type="button" class="btn btn-soft" id="resetEditBtn" style="width:100%;margin-top:4px">清除新增／重設編輯</button>
-        <p class="help" style="margin-top:10px">自動比例：符號沿管軸 275.16 mm、缺口半長 103.75 mm、線端留 40 mm；文字高 80 mm、離線 40 mm、線端再留 30 mm；相鄰平行管線自動拉到 400 mm。</p>
+        <p class="help" style="margin-top:10px">自動比例：符號沿管軸 275.16 mm、缺口半長 103.75 mm、線端留 40 mm；文字高 200 mm（比照範例比例）、離線 40 mm、線端再留 30 mm；相鄰平行管線自動拉到 400 mm。</p>
       </section>
 
       <section class="panel card">
@@ -383,7 +389,7 @@ const GAP_HALF_MM = 0.377 * SYM_LEN_MM;          // 103.75 mm (reference gap rat
 const GAP_HALF_PX = GAP_HALF_MM * PX_PER_MM;
 const SYM_END_MARGIN_MM = 40;                    // line end beyond symbol half-length
 const SYM_END_MARGIN_PX = SYM_END_MARGIN_MM * PX_PER_MM;
-const TEXT_H_MM = 80;
+const TEXT_H_MM = 200;                           // matches reference visual ratio (~2.3% of drawing width)
 const TEXT_H_PX = TEXT_H_MM * PX_PER_MM;
 const TEXT_OFF_MM = 40;
 const TEXT_OFF_PX = TEXT_OFF_MM * PX_PER_MM;
@@ -1580,8 +1586,7 @@ function findNearestLine(x, y, maxDist){
   return best;
 }
 function famForHost(symType, hostLine){
-  if(symType === 'vleft') return '90';
-  if(symType === 'vright') return '90m';
+  if(VALVE_TEMPLATES[symType]) return symType;   // explicit palette orientation (150 / 30 / 90 / 90m)
   const f = lineFrame(hostLine);
   let a = Math.atan2(f.uy, f.ux) * 180 / Math.PI;
   a = ((a % 180) + 180) % 180;
@@ -1724,6 +1729,9 @@ function computeEditGeometry(){
    DXF writer (AutoCAD R12 ASCII, real mm coordinates)
    ============================================================ */
 function buildDXF(segs, W, H, symbols, texts){
+  // Strict AutoCAD R12 (AC1009) ASCII DXF: only LINE + TEXT entities.
+  // ELLIPSE does not exist in R12 (caused "undefined group code" in CAD), so
+  // every isometric ellipse is exported as short LINE chords on the symbol layer.
   const sym = symbols || {lines:[], ellipses:[]};
   const txt = texts || [];
   const L = [];
@@ -1731,36 +1739,39 @@ function buildDXF(segs, W, H, symbols, texts){
   const num = v => Number(v).toFixed(3);
   const X = v => v * MM_PER_PX;
   const Y = v => (H - v) * MM_PER_PX;
+
   add(0,'SECTION'); add(2,'HEADER');
   add(9,'$ACADVER'); add(1,'AC1009');
-  add(9,'$INSUNITS'); add(70,'4');
   add(0,'ENDSEC');
+
   add(0,'SECTION'); add(2,'TABLES');
   add(0,'TABLE'); add(2,'LAYER'); add(70,'4');
-  for(const [nm, col] of [['0','7'], ['SKETCH_LINES','7'], ['SKETCH_SYMBOLS','3'], ['SKETCH_TEXT','5']]){
+  for(const [nm, col] of [['0','7'], ['SKETCH_LINES','30'], ['SKETCH_SYMBOLS','30'], ['SKETCH_TEXT','30']]){
     add(0,'LAYER'); add(2,nm); add(70,'0'); add(62,col); add(6,'CONTINUOUS');
   }
   add(0,'ENDTAB');
   add(0,'ENDSEC');
+
   add(0,'SECTION'); add(2,'ENTITIES');
-  for(let i=0;i<segs.length;i++){
-    const s = segs[i];
-    add(0,'LINE'); add(8,'SKETCH_LINES');
-    add(10, num(X(s.p0[0]))); add(20, num(Y(s.p0[1]))); add(30,'0.000');
-    add(11, num(X(s.p1[0]))); add(21, num(Y(s.p1[1]))); add(31,'0.000');
-  }
-  for(let i=0;i<(sym.lines||[]).length;i++){
-    const s = sym.lines[i];
-    add(0,'LINE'); add(8,'SKETCH_SYMBOLS');
-    add(10, num(X(s.p0[0]))); add(20, num(Y(s.p0[1]))); add(30,'0.000');
-    add(11, num(X(s.p1[0]))); add(21, num(Y(s.p1[1]))); add(31,'0.000');
-  }
+  const line = (p0, p1, layer) => {
+    add(0,'LINE'); add(8,layer);
+    add(10, num(X(p0[0]))); add(20, num(Y(p0[1]))); add(30,'0.000');
+    add(11, num(X(p1[0]))); add(21, num(Y(p1[1]))); add(31,'0.000');
+  };
+  for(let i=0;i<segs.length;i++) line(segs[i].p0, segs[i].p1, 'SKETCH_LINES');
+  for(let i=0;i<(sym.lines||[]).length;i++) line(sym.lines[i].p0, sym.lines[i].p1, 'SKETCH_SYMBOLS');
   for(let i=0;i<(sym.ellipses||[]).length;i++){
     const e = sym.ellipses[i];
-    add(0,'ELLIPSE'); add(8,'SKETCH_SYMBOLS');
-    add(10, num(X(e.center[0]))); add(20, num(Y(e.center[1]))); add(30,'0.000');
-    add(11, num(X(e.major[0]))); add(21, num(-X(e.major[1]))); add(31,'0.000');
-    add(40, Number(e.ratio).toFixed(4)); add(41,'0.000'); add(42,'6.283185307');
+    const mx = e.major[0], my = e.major[1], r = e.ratio;
+    const nx = -my * r, ny = mx * r;
+    const NSEG = 36;
+    let prev = null;
+    for(let k=0;k<=NSEG;k++){
+      const t = k/NSEG * Math.PI * 2;
+      const pt = [e.center[0] + mx*Math.cos(t) + nx*Math.sin(t), e.center[1] + my*Math.cos(t) + ny*Math.sin(t)];
+      if(prev) line(prev, pt, 'SKETCH_SYMBOLS');
+      prev = pt;
+    }
   }
   for(let i=0;i<txt.length;i++){
     const t = txt[i];
@@ -1818,12 +1829,12 @@ function draw(){
       ctx.strokeStyle = 'rgba(255,253,248,0.85)';
       ctx.lineWidth = lw + 3.2;
       ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
-      ctx.strokeStyle = mode === 'edit' ? '#1f6feb' : '#d8431b';
+      ctx.strokeStyle = '#c56a18';
       ctx.lineWidth = lw;
       ctx.beginPath(); ctx.moveTo(s.p0[0], s.p0[1]); ctx.lineTo(s.p1[0], s.p1[1]); ctx.stroke();
     }
   }
-  const symCol = mode === 'lines' ? '#7ee0b8' : '#0f8a5f';
+  const symCol = mode === 'lines' ? '#f2b45a' : '#d98a2b';
   ctx.strokeStyle = symCol; ctx.lineWidth = lw;
   for(const l of geo.symLines){
     ctx.beginPath(); ctx.moveTo(l.p0[0], l.p0[1]); ctx.lineTo(l.p1[0], l.p1[1]); ctx.stroke();
@@ -1841,7 +1852,7 @@ function draw(){
     ctx.stroke();
   }
   if(geo.texts.length){
-    ctx.fillStyle = mode === 'lines' ? '#8fd3ff' : '#134a8e';
+    ctx.fillStyle = mode === 'lines' ? '#ffd08a' : '#b46212';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = '600 ' + (TEXT_H_PX * 1.1).toFixed(1) + 'px "Segoe UI","Noto Sans TC",sans-serif';
     for(const t of geo.texts){
@@ -2056,6 +2067,38 @@ function init(){
   thick.addEventListener('input', onThick);
   minLen.addEventListener('input', onMinLen);
   [sens, thick, minLen].forEach(updateRangeFill);
+
+  // draw valve-symbol preview icons inside the palette items (reference orange)
+  (function drawPaletteIcons(){
+    const ORANGE = '#c56a18';
+    document.querySelectorAll('#valvePalette .palette-item').forEach(el => {
+      const cv2 = el.querySelector('canvas'); if(!cv2) return;
+      const tpl = VALVE_TEMPLATES[el.dataset.sym]; if(!tpl) return;
+      const ctx2 = cv2.getContext('2d'); const cw = cv2.width, ch = cv2.height;
+      ctx2.clearRect(0,0,cw,ch);
+      let xs = [], ys = [];
+      for(const ln of tpl.lines) for(const q of ln){ xs.push(q[0]); ys.push(q[1]); }
+      const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
+      const sc = Math.min((cw - 16) / (maxx - minx), (ch - 8) / (maxy - miny));
+      const cx0 = (minx + maxx) / 2, cy0 = (miny + maxy) / 2;
+      const px = (x, y) => [cw/2 + (x - cx0)*sc, ch/2 + (y - cy0)*sc];
+      ctx2.strokeStyle = ORANGE; ctx2.lineWidth = 1.8; ctx2.lineCap = 'round';
+      for(const ln of tpl.lines){
+        const a = px(ln[0][0], ln[0][1]), b = px(ln[1][0], ln[1][1]);
+        ctx2.beginPath(); ctx2.moveTo(a[0], a[1]); ctx2.lineTo(b[0], b[1]); ctx2.stroke();
+      }
+      for(const e of tpl.ellipses){
+        const mx = e.mx, my = e.my, r = e.ratio, nx = -my*r, ny = mx*r;
+        ctx2.beginPath();
+        for(let k=0;k<=40;k++){
+          const t = k/40 * Math.PI * 2;
+          const q = px(mx*Math.cos(t) + nx*Math.sin(t), my*Math.cos(t) + ny*Math.sin(t));
+          if(k===0) ctx2.moveTo(q[0], q[1]); else ctx2.lineTo(q[0], q[1]);
+        }
+        ctx2.stroke();
+      }
+    });
+  })();
 
   // isometric angle correction toggle
   $('chkIso').addEventListener('change', () => { if(S.hasImage) scheduleReprocess(); });
