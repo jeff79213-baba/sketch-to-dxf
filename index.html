@@ -317,7 +317,7 @@
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線、<kbd>E</kbd> 延伸選取線段、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
+          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置（可連續放置，<kbd>Esc</kbd> 或再點圖示結束）；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線、<kbd>E</kbd> 延伸選取線段、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
         </div>
       </div>
     </section>
@@ -2552,7 +2552,7 @@ function init(){
       S.tool = (S.tool === el.dataset.sym) ? null : el.dataset.sym;
       S.drawStart = null; S.previewLine = null;
       updatePaletteSelection(); draw();
-      if(S.tool) toast('請在畫布上點線段放置閥門（' + (S.placeMode === 'end' ? '線尾端' : '置中') + '）');
+      if(S.tool) toast('請在畫布上點線段放置閥門（' + (S.placeMode === 'end' ? '線尾端' : '置中') + '，可連續放置；Esc 或再點圖示結束）');
     });
   });
   function toggleDrawTool(){
@@ -2688,8 +2688,11 @@ function init(){
     if(S.tool === 'chamfer'){ chamferClick(x, y); return; }
     // 1) armed symbol tool: click on a line to place
     if(S.tool && S.tool !== 'draw'){
-      placeSymbolSmart(S.tool, x, y);
-      S.tool = null; updatePaletteSelection();
+      // continuous placement: stay armed after each valve so the user can click the next spot;
+      // Esc or clicking the same palette button again ends the mode
+      const okPlace = placeSymbolSmart(S.tool, x, y);
+      if(okPlace) toast('已放置閥門（可繼續點線段連續放置；Esc 或再點一次圖示結束）');
+      updatePaletteSelection();
       return;
     }
     // 2) CAD-like LINE command: click start, click end, chains until Esc/right-click
