@@ -303,7 +303,7 @@
             <button type="button" class="tool-btn" data-sym="90" title="2-1/2&quot; 垂直左型"><canvas width="46" height="30"></canvas><span>垂直左<br><small>2-1/2"</small></span></button>
             <button type="button" class="tool-btn" data-sym="90m" title="2-1/2&quot; 垂直右型"><canvas width="46" height="30"></canvas><span>垂直右<br><small>2-1/2"</small></span></button>
             <span class="place-label">放置</span>
-            <button type="button" class="tool-btn small place-btn selected" id="placeCenterBtn" data-place="center" title="放置位置：閥門放在線段中間（同一組平行線會自動對齊）">置中</button>
+            <button type="button" class="tool-btn small place-btn selected" id="placeCenterBtn" data-place="center" title="放置位置：閥門放在線段上（位置照你點的，不會強制對齊；點自己畫的交叉線可把閥門放在所有交叉點上）">置中</button>
             <button type="button" class="tool-btn small place-btn" id="placeEndBtn" data-place="end" title="放置位置：閥門放在線段尾端（線不會凸出）">線尾端</button>
             <span class="tool-sep"></span>
             <button type="button" class="tool-btn" id="drawLineTool" data-tool="draw" title="畫線（快捷鍵 L）：點起點→點終點，可連續畫；Esc/右鍵結束"><span class="plus">＋</span><span>畫線 <kbd>L</kbd><br><small>點起點→終點</small></span></button>
@@ -317,7 +317,7 @@
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置（可連續放置，<kbd>Esc</kbd> 或再點圖示結束）；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線（右鍵／<kbd>Esc</kbd> 結束後，按<kbd>空白鍵</kbd>或右鍵可繼續）、<kbd>E</kbd> 延伸（按了再點線段靠近要延伸的端點，前方沒線就不延伸）、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
+          <p class="editor-hint">編輯模式：點閥門圖示→選「置中／線尾端」→點線段放置，位置照你點的（不會強制對齊；可連續放置，<kbd>Esc</kbd> 或再點圖示結束）；<b>交叉線放閥</b>：先用 <kbd>L</kbd> 畫一條橫跨平行線的交叉線，再點閥門圖示並點那條交叉線，所有交叉點就會各放一個同款閥門（點在交叉點附近也會精準吸附到交叉點）；拖曳<b>線段端點／線段中間</b>可移動線段；拖曳<b>閥門</b>可移動（雙擊刪除）；按<b>線色 1／線色 2</b> 會把畫面<b>全部圖素</b>改成該顏色（之後新畫的線也用該色，可 <kbd>Ctrl+Z</kbd> 復原）；<kbd>L</kbd> 畫線（右鍵／<kbd>Esc</kbd> 結束後，按<kbd>空白鍵</kbd>或右鍵可繼續）、<kbd>E</kbd> 延伸（按了再點線段靠近要延伸的端點，前方沒線就不延伸）、<kbd>C</kbd> 倒角相接（點兩條線接到交點）、<kbd>F</kbd> 翻轉閥門、<kbd>Delete</kbd> 刪除。</p>
         </div>
       </div>
     </section>
@@ -1771,34 +1771,56 @@ function placeSymbolOnLine(fam, near){
   updateStats(); draw();
   return true;
 }
-function alignSymbolT(hostIdx, fam, t, excludeSymIdx){
-  // align same symbol type across parallel neighbouring lines: keep the same station along the line
-  if(!S.edit || isGaugeType(fam)) return t;
-  const lines = S.edit.lines; const HL = lines[hostIdx]; if(!HL) return t;
-  const hf = lineFrame(HL);
-  // only align to peer positions that actually fit ON this line segment (so a valve can always be placed mid-line)
-  const margin = Math.max(0, Math.min(SYM_HALF_PX, hf.len/2 - 1));
-  let bestT = null, bestD = 1e9;
-  for(let j=0;j<lines.length;j++){
-    if(j === hostIdx) continue;
-    const L = lines[j]; const f = lineFrame(L);
-    if(Math.abs(hf.ux*f.ux + hf.uy*f.uy) < Math.cos(2.5*Math.PI/180)) continue;
-    for(let k=0;k<S.edit.syms.length;k++){
-      if(k === excludeSymIdx) continue;
-      const sy = S.edit.syms[k];
-      if(sy.host !== j || String(sy.fam) !== String(fam) || isGaugeType(sy.fam) || sy.end) continue;
-      const c = symCenter(sy); if(!c) continue;
-      const tOnHost = (c.x - HL.p0[0])*hf.ux + (c.y - HL.p0[1])*hf.uy;
-      if(tOnHost < margin || tOnHost > hf.len - margin) continue;   // would fall outside the line
-      const d = Math.abs(tOnHost - t);
-      if(d < bestD){ bestD = d; bestT = tOnHost; }
+function lineAxisCode(L){
+  const f = lineFrame(L);
+  let a = Math.atan2(f.uy, f.ux) * 180 / Math.PI;
+  a = ((a % 180) + 180) % 180;
+  let best = null, bd = 1e9;
+  for(const cand of [30, 90, 150]){
+    let d = Math.abs(a - cand); if(d > 90) d = 180 - d;
+    if(d < bd){ bd = d; best = cand; }
+  }
+  return bd <= 12 ? best : null;
+}
+function famAxisCode(fam){
+  if(fam === '30') return 30;
+  if(fam === '150') return 150;
+  if(fam === '90' || fam === '90m') return 90;
+  return null;
+}
+function segIntersection(P, G){
+  const f = lineFrame(P), g = lineFrame(G);
+  const det = g.ux*f.uy - g.uy*f.ux;
+  if(Math.abs(det) < 1e-4) return null;
+  const wx = P.p0[0]-G.p0[0], wy = P.p0[1]-G.p0[1];
+  const s = (wx*f.uy - wy*f.ux) / det;
+  const t = (wx*g.uy - wy*g.ux) / det;
+  if(s < -0.5 || s > g.len + 0.5) return null;
+  if(t < -0.5 || t > f.len + 0.5) return null;
+  return { t, p:[P.p0[0] + f.ux*t, P.p0[1] + f.uy*t] };
+}
+function findCrossSnap(fam, x, y, radius){
+  // nearest intersection between a pipe line (matching this valve's axis) and any crossing line
+  if(!S.edit) return null;
+  const fa = famAxisCode(fam); if(fa === null) return null;
+  const lines = S.edit.lines; let best = null, bd = radius || 20;
+  for(let i=0;i<lines.length;i++){
+    const P = lines[i]; if(lineAxisCode(P) !== fa) continue;
+    for(let j=0;j<lines.length;j++){
+      if(j === i) continue;
+      const G = lines[j]; const ag = lineAxisCode(G);
+      if(ag === null || ag === fa) continue;   // crossing line only (different iso axis)
+      const hit = segIntersection(P, G);
+      if(!hit) continue;
+      const d = Math.hypot(hit.p[0]-x, hit.p[1]-y);
+      if(d < bd){ bd = d; best = { i, j, t: hit.t, p: hit.p, dist: d }; }
     }
   }
-  return bestT !== null ? bestT : t;
+  return best;
 }
 function reanchorSymbolsOnLine(lineIdx, prevLine){
-  // when a line is moved/extended, keep its valve symbols: preserve their absolute position
-  // (so dragging an endpoint does not drag valves along) and re-align same symbols on parallel lines
+  // when a line is moved/extended, keep its valve symbols at their absolute position
+  // (no forced alignment: the user decides each valve's position manually or via a crossing guide line)
   if(!S.edit) return;
   const L = S.edit.lines[lineIdx]; if(!L) return;
   const f = lineFrame(L);
@@ -1811,7 +1833,6 @@ function reanchorSymbolsOnLine(lineIdx, prevLine){
       const cy = prevLine.p0[1] + pf.uy*sy.t;
       sy.t = (cx - L.p0[0])*f.ux + (cy - L.p0[1])*f.uy;
     }
-    sy.t = alignSymbolT(lineIdx, sy.fam, sy.t, k);
   }
 }
 function placeSymbolSmart(fam, x, y){
@@ -1832,21 +1853,82 @@ function placeSymbolSmart(fam, x, y){
       pushUndo();
       S.edit.syms.push({ fam:String(fam), host:ep.i, end:ep.end, color: S.drawColor || 1 });
       S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-      toast('符號已放到線段尾端');
+      toast('符號已放到線段尾端（可繼續點；Esc 或再點一次圖示結束）');
       updateStats(); draw();
       return true;
     }
     // no endpoint nearby: fall through and place on the line at the clicked spot (中段) so placement never gets stuck
   }
-  const near = findNearestLine(x, y, 70);
-  if(!near){ toast(S.placeMode === 'end' ? '請點線段端點附近或線段中間' : '請點線段附近'); return false; }
+  // ---- centre placement: manual position (no forced alignment) + crossing guide-line workflow ----
+  const fa = famAxisCode(fam);
+  const clampT = (L, f, t) => { const m = Math.min(SYM_HALF_PX, f.len/2); return Math.max(m, Math.min(f.len - m, t)); };
+  const snap = findCrossSnap(fam, x, y, 20);
+  let pipe = null, guide = null;
+  for(let i=0;i<S.edit.lines.length;i++){
+    const L = S.edit.lines[i]; const n = nearestPointOnLine(L, x, y);
+    if(n.dist > 70) continue;
+    const ax = lineAxisCode(L);
+    if(fa !== null && ax === fa){
+      if(!pipe || n.dist < pipe.n.dist) pipe = { i, L, n, f:n.f };
+    } else if(n.dist <= 26 && ax !== null){
+      if(!guide || n.dist < guide.n.dist) guide = { i, L, n, f:n.f };
+    }
+  }
+  // 1) clicked on a crossing guide line (clearly closer to that line than to any matching-axis pipe):
+  //    place valves at ALL intersections of the guide line with matching-axis lines
+  const guideMode = !!(guide && guide.n.dist <= 14 && (!pipe || guide.n.dist < pipe.n.dist - 2));
+  if(guideMode){
+    // clicked almost exactly on a crossing point of the guide line -> snap ONE valve to that intersection
+    if(snap && snap.dist <= 7){
+      const P = S.edit.lines[snap.i]; const f = lineFrame(P);
+      pushUndo();
+      S.edit.syms.push({ fam:String(fam), host:snap.i, t:clampT(P, f, snap.t), color: S.drawColor || 1 });
+      S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+      toast('已鎖定交叉點並放上閥門（可繼續點；Esc 結束）');
+      updateStats(); draw();
+      return true;
+    }
+    const G = guide.L;
+    const hits = [];
+    for(let i=0;i<S.edit.lines.length;i++){
+      if(i === guide.i) continue;
+      const P = S.edit.lines[i];
+      if(fa !== null && lineAxisCode(P) !== fa) continue;
+      const hit = segIntersection(P, G);
+      if(!hit) continue;
+      hits.push({ i, t: clampT(P, lineFrame(P), hit.t) });
+    }
+    if(hits.length){
+      pushUndo();
+      for(const h of hits) S.edit.syms.push({ fam:String(fam), host:h.i, t:h.t, color: S.drawColor || 1 });
+      S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+      toast('已在交叉線與 ' + hits.length + ' 條線的交叉點放上閥門（可再點其他交叉線；Esc 結束）');
+      updateStats(); draw();
+      return true;
+    }
+    // no matching-axis line crossed by this guide line -> just place on the clicked line itself
+    pushUndo();
+    S.edit.syms.push({ fam:String(fam), host:guide.i, t:clampT(guide.L, guide.f, guide.n.t), color: S.drawColor || 1 });
+    S.sel = { type:'sym', index: S.edit.syms.length - 1 };
+    toast('已放置閥門');
+    updateStats(); draw();
+    return true;
+  }
+  // 2) clicked near a matching-axis line (or fallback: any nearest line)
+  if(!pipe){
+    const near = findNearestLine(x, y, 70);
+    if(!near){ toast(S.placeMode === 'end' ? '請點線段端點附近、線段中間或交叉線' : '請點線段附近或交叉線'); return false; }
+    pipe = { i: near.i, L: S.edit.lines[near.i], n: near, f: near.f };
+  }
+  let tPlace = clampT(pipe.L, pipe.f, pipe.n.t);
+  const snapped = !!(snap && snap.i === pipe.i);
+  if(snapped) tPlace = clampT(pipe.L, pipe.f, snap.t);   // lock exactly onto the crossing point
   pushUndo();
-  const fallbackT = Math.max(Math.min(SYM_HALF_PX, near.f.len/2), Math.min(near.f.len - Math.min(SYM_HALF_PX, near.f.len/2), near.t));
-  const alignedT = alignSymbolT(near.i, fam, fallbackT);
-  S.edit.syms.push({ fam:String(fam), host:near.i, t:alignedT, color: S.drawColor || 1 });
+  S.edit.syms.push({ fam:String(fam), host:pipe.i, t:tPlace, color: S.drawColor || 1 });
   S.sel = { type:'sym', index: S.edit.syms.length - 1 };
-  if(S.placeMode === 'end') toast('附近沒有線端點，已放在線段中間（也可點線段端點放尾端）');
-  else toast(alignedT !== fallbackT ? '已放置符號，並對齊平行線上的同符號位置' : '已把符號吸附到線上（缺口與線端自動調整）');
+  if(snapped) toast('已鎖定交叉點並放上閥門（可繼續點；Esc 結束）');
+  else if(S.placeMode === 'end') toast('附近沒有線端點，已放在線段中間（可繼續點；Esc 結束）');
+  else toast('已放置閥門（位置照你點的；可繼續點線段或交叉線，Esc 或再點一次圖示結束）');
   updateStats(); draw();
   return true;
 }
@@ -2627,7 +2709,7 @@ function init(){
     btn.addEventListener('click', () => {
       S.placeMode = btn.dataset.place;
       updatePlaceButtons();
-      toast(S.placeMode === 'end' ? '放置模式：線尾端（點線段端點附近）' : '放置模式：置中（點線段中間位置，平行線會自動對齊）');
+      toast(S.placeMode === 'end' ? '放置模式：線尾端（點線段端點附近）' : '放置模式：置中（位置照你點的；也可先畫一條交叉線，再點那條交叉線，閥門會放到所有交叉點）');
     });
   });
   updatePlaceButtons();
@@ -2761,8 +2843,7 @@ function init(){
     if(S.tool && S.tool !== 'draw'){
       // continuous placement: stay armed after each valve so the user can click the next spot;
       // Esc or clicking the same palette button again ends the mode
-      const okPlace = placeSymbolSmart(S.tool, x, y);
-      if(okPlace) toast('已放置閥門（可繼續點線段連續放置；Esc 或再點一次圖示結束）');
+      placeSymbolSmart(S.tool, x, y);
       updatePaletteSelection();
       return;
     }
@@ -2890,6 +2971,13 @@ function init(){
       }
       return;
     }
+    // armed valve tool: show snap marker when hovering near a crossing point of a pipe & a crossing line
+    if(S.tool && S.tool !== 'draw' && isSymbolType(S.tool)){
+      const cs = findCrossSnap(S.tool, x, y, 20);
+      if(cs){
+        if(!S.snapMark || S.snapMark.p[0] !== cs.p[0] || S.snapMark.p[1] !== cs.p[1]){ S.snapMark = { p:[cs.p[0], cs.p[1]], type:'line' }; draw(); }
+      } else if(S.snapMark && S.snapMark.type === 'line'){ S.snapMark = null; draw(); }
+    }
     // hover cursor hint
     if(S.tool === 'draw') cv.style.cursor = 'crosshair';
     else if(S.tool) cv.style.cursor = 'copy';
@@ -2899,14 +2987,7 @@ function init(){
   cv.addEventListener('pointerup', e => {
     if(S.snapMark){ S.snapMark = null; draw(); }
     if(!editDrag) return;
-    const d = editDrag; editDrag = null;
-    if(d.mode === 'sym' && d.moved && S.edit && S.edit.syms[d.index]){
-      const sy = S.edit.syms[d.index];
-      if(!isGaugeType(sy.fam) && !sy.end){
-        const alT = alignSymbolT(sy.host, sy.fam, sy.t, d.index);
-        if(alT !== sy.t) sy.t = alT;
-      }
-    }
+    editDrag = null;   // no forced alignment on release: valves stay exactly where the user put them
     if(typeof updateColorButtons === 'function') updateColorButtons();
     updateStats(); draw();
   });
@@ -3013,7 +3094,7 @@ window.__sketchDebug = {
       symbols: {lines: g.symLines, ellipses: g.symEllipses},
       geom: g.segments,
       edit: S.edit ? { lines: S.edit.lines, syms: S.edit.syms } : null,
-      tool: S.tool, sel: S.sel,
+      tool: S.tool, sel: S.sel, snapMark: S.snapMark,
       geoCounts: { segs: g.segments.length, syms: g.symEllipses.length },
       stages: window.__sketchDebug.lastStages
     };
