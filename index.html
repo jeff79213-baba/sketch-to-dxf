@@ -322,15 +322,16 @@
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint"><b>亮燈＝目前啟用中</b>：點閥門圖示或工具（畫線／延伸／倒角）後，只有該按鈕亮燈；在畫面上選取某個已放好的閥門時，只亮該閥門型式的按鈕。<kbd>Esc</kbd> 或右鍵取消後<b>燈就熄掉</b>，不會再自動延續上一個動作，可直接拖曳線段或閥門。</p>
+          <p class="editor-hint"><b>亮燈＝目前啟用中</b>：點閥門圖示或工具（畫線／延伸／倒角）後，只有該按鈕亮燈；在畫面上選取某個已放好的閥門時，只亮該閥門型式的按鈕。<kbd>Esc</kbd> 或右鍵取消後<b>燈就熄掉</b>，不會再自動延續上一個動作，可直接拖曳線段或閥門；<kbd>Ctrl</kbd>＋點選可<b>複選多個</b>（一起移動／刪除／翻面）。</p>
           <details class="op-guide">
             <summary>操作說明（基本操作整理）</summary>
             <div class="op-grid">
-              <div>畫線 <kbd>L</kbd></div><div>點起點 → 點終點（可連續畫）；右鍵／<kbd>Enter</kbd>／空白鍵結束；<kbd>Esc</kbd> 取消（燈熄）。</div>
+              <div>畫線 <kbd>L</kbd></div><div>點起點 → 點終點（可連續畫）；右鍵／<kbd>Enter</kbd>／空白鍵結束（燈熄）；結束後按<kbd>空白鍵</kbd>或<kbd>Enter</kbd>可再繼續畫線（CAD 方式）；<kbd>Esc</kbd> 取消後不會自動續上一個動作。</div>
               <div>放蝴蝶閥</div><div>先點閥門圖示（亮燈＝啟用中），再點線段放置，可連續放，位置照你點的（不強制對齊）；<kbd>Esc</kbd>／右鍵取消、燈熄。</div>
               <div>置中／線尾端</div><div><b>置中</b>：點線段任意位置；有交叉線時靠近交叉點會顯示十字並鎖在交叉點。<b>線尾端</b>：點線段端點附近，閥門鎖在線尾（與中段相同間距），拉長／縮短線段時閥門跟著一起動。</div>
               <div>交叉線放閥</div><div>先用 <kbd>L</kbd> 畫一條橫跨平行線的交叉線 → 點閥門圖示 → 點那條交叉線，所有交叉點各放一個同款閥門；點管線靠近交叉點則只放一個並鎖在交叉點。</div>
               <div>調整線段／閥門</div><div>拖線段中間＝移動整條線；拖端點＝沿原角度伸縮（閥門不跟著跑）；拖閥門＝自由移動，靠近線尾會吸附成線尾閥；選取後 <kbd>Delete</kbd> 或雙擊閥門刪除；選取閥門按 <kbd>F</kbd> 翻面。</div>
+              <div>複選 <kbd>Ctrl</kbd>＋點選</div><div>按住 <kbd>Ctrl</kbd> 點線段／閥門可加選或取消選取多個；選取多個後可一起拖曳移動、一起 <kbd>Delete</kbd> 刪除、一起按 <kbd>F</kbd> 翻面；<kbd>Esc</kbd> 取消全部選取。</div>
               <div>延伸 <kbd>E</kbd></div><div>按延伸（亮燈）→ 點線段靠近要延伸的那一端；前方有相交線才延伸到交點，前方沒線就不動；<kbd>Esc</kbd> 取消。</div>
               <div>倒角相接 <kbd>C</kbd></div><div>按倒角（亮燈）→ 點第一條線 → 點第二條線：沒接到的線接到交點；交叉的線保留你點的那一段、另一端修剪成轉角；<kbd>Esc</kbd> 取消。</div>
               <div>顏色</div><div>按「線色 1（咖啡）」或「線色 2（藍）」＝畫面全部圖素（線段＋閥門）一起改色，之後新畫的線也用該色；<kbd>Ctrl+Z</kbd> 可復原。</div>
@@ -474,7 +475,7 @@ const S = {
   isoInfo:null,
   symbols:{lines:[], ellipses:[]},
   edit:null,
-  sel:null, tool:null, previewLine:null, snapMark:null, drawColor:1, placeMode:'center', chamferFirst:null, chamferFirstPt:null
+  sel:null, multi:[], tool:null, lastCmd:null, previewLine:null, snapMark:null, drawColor:1, placeMode:'center', chamferFirst:null, chamferFirstPt:null
 };
 
 /* ============================================================
@@ -1651,7 +1652,7 @@ function undoEdit(){
   if(!undoStack.length){ toast('沒有可復原的步驟'); return; }
   redoStack.push(cloneEditObject());
   S.edit = undoStack.pop();
-  S.sel = null; S.previewLine = null; S.chamferFirst = null;
+  clearSel(); S.previewLine = null; S.chamferFirst = null; S.chamferFirstPt = null;
   syncDrawColorFromEdit();
   updateStats(); draw(); updateUndoButtons();
   toast('已復原');
@@ -1660,7 +1661,7 @@ function redoEdit(){
   if(!redoStack.length){ toast('沒有可重做的步驟'); return; }
   undoStack.push(cloneEditObject());
   S.edit = redoStack.pop();
-  S.sel = null; S.previewLine = null; S.chamferFirst = null;
+  clearSel(); S.previewLine = null; S.chamferFirst = null; S.chamferFirstPt = null;
   syncDrawColorFromEdit();
   updateStats(); draw(); updateUndoButtons();
   toast('已重做');
@@ -1671,6 +1672,33 @@ function updateUndoButtons(){
   if(r) r.disabled = redoStack.length === 0;
 }
 
+/* ---------- selection helpers (single + Ctrl multi-select) ---------- */
+function selObjects(){
+  if(S.multi && S.multi.length) return S.multi;
+  return S.sel ? [{ type:S.sel.type, index:S.sel.index }] : [];
+}
+function setSelection(obj){
+  S.sel = obj ? { type:obj.type, index:obj.index } : null;
+  S.multi = obj ? [{ type:obj.type, index:obj.index }] : [];
+}
+function clearSel(){
+  S.sel = null;
+  S.multi = [];
+}
+function toggleSelection(obj){
+  if(!S.multi) S.multi = [];
+  const k = S.multi.findIndex(o => o.type === obj.type && o.index === obj.index);
+  if(k >= 0){
+    S.multi.splice(k, 1);
+    if(S.sel && S.sel.type === obj.type && S.sel.index === obj.index){
+      const lastM = S.multi[S.multi.length - 1];
+      S.sel = lastM ? { type:lastM.type, index:lastM.index } : null;
+    }
+  } else {
+    S.multi.push({ type:obj.type, index:obj.index });
+    S.sel = { type:obj.type, index:obj.index };
+  }
+}
 function lineFrame(L){
   const dx = L.p1[0]-L.p0[0], dy = L.p1[1]-L.p0[1];
   const len = Math.hypot(dx, dy) || 1e-6;
@@ -2356,7 +2384,7 @@ function draw(){
     // endpoint handles for every editable base line
     for(let i=0;i<S.edit.lines.length;i++){
       const L = S.edit.lines[i];
-      const selected = (S.sel && S.sel.type === 'line' && S.sel.index === i) || (S.tool === 'chamfer' && S.chamferFirst === i);
+      const selected = selObjects().some(o => o.type === 'line' && o.index === i) || (S.tool === 'chamfer' && S.chamferFirst === i);
       if(selected){
         // strongly visible selection: dark shadow + thick bright cyan underline + white dashed overlay
         ctx.beginPath(); ctx.moveTo(L.p0[0], L.p0[1]); ctx.lineTo(L.p1[0], L.p1[1]);
@@ -2374,12 +2402,13 @@ function draw(){
         ctx.strokeStyle = selected ? '#101828' : (L.color === 2 ? '#1f6feb' : '#c56a18'); ctx.lineWidth = selected ? 2.5 : 2; ctx.stroke();
       }
     }
-    // selected symbol: white translucent fill + blue dashed frame + centre dot
-    if(S.sel && S.sel.type === 'sym' && S.edit.syms[S.sel.index]){
-      const c = symCenter(S.edit.syms[S.sel.index]);
+    // selected symbol(s): yellow glow fill + thick cyan ring + white dashes (works for Ctrl multi-select too)
+    for(const o of selObjects()){
+      if(o.type !== 'sym') continue;
+      const sySel = S.edit.syms[o.index]; if(!sySel) continue;
+      const c = symCenter(sySel);
       if(c){
         const R = SYM_HALF_PX + 16;
-        // strongly visible selection: yellow glow fill + dark shadow + thick cyan ring + white dashes
         ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, Math.PI*2);
         ctx.fillStyle = 'rgba(255,212,0,0.26)'; ctx.fill();
         ctx.strokeStyle = 'rgba(8,18,32,0.55)'; ctx.lineWidth = 13; ctx.stroke();
@@ -2460,7 +2489,7 @@ async function reprocess(){
     syms: (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }))
   };
   S.initSyms = (res.symDefs || []).map(d => ({ fam: String(d.fam), host: d.host, t: d.t }));
-  S.sel = null; S.tool = null; S.previewLine = null; S.drawStart = null; S.snapMark = null; S.drawColor = 1; S.placeMode = 'center'; S.chamferFirst = null;
+  clearSel(); S.tool = null; S.lastCmd = null; S.previewLine = null; S.drawStart = null; S.snapMark = null; S.drawColor = 1; S.placeMode = 'center'; S.chamferFirst = null; S.chamferFirstPt = null;
   if(typeof updatePlaceButtons === 'function') updatePlaceButtons();
   undoStack = []; redoStack = [];
   if(typeof updatePaletteSelection === 'function') updatePaletteSelection();
@@ -2479,7 +2508,7 @@ function removeSym(idx){
   if(!S.edit || idx < 0 || idx >= S.edit.syms.length) return;
   pushUndo();
   S.edit.syms.splice(idx, 1);
-  if(S.sel && S.sel.type === 'sym') S.sel = null;
+  clearSel();
   if(typeof refreshPalette === 'function') refreshPalette();
   toast('已刪除符號');
   updateStats(); draw();
@@ -2532,7 +2561,7 @@ async function handleFile(file){
   S.segs = [];
   S.outW = S.W; S.outH = S.H; S.outCanvas = S.src; S.isoInfo = null;
   S.symbols = {lines:[], ellipses:[]};
-  S.edit = null; S.sel = null; S.tool = null; S.previewLine = null;
+  S.edit = null; clearSel(); S.tool = null; S.lastCmd = null; S.previewLine = null;
   S.view = 'overlay';
   $('fileMeta').innerHTML = '<b>' + escapeHtml(S.fileName) + '</b>　→　' + S.W + '×' + S.H + ' 處理尺寸';
   $('dropzone').hidden = true;
@@ -2715,7 +2744,7 @@ function init(){
   document.querySelectorAll('#editorBar .tool-btn[data-sym]').forEach(el => {
     el.addEventListener('click', () => {
       S.tool = (S.tool === el.dataset.sym) ? null : el.dataset.sym;
-      S.sel = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; S.chamferFirst = null; S.chamferFirstPt = null;
+      clearSel(); S.drawStart = null; S.previewLine = null; S.snapMark = null; S.chamferFirst = null; S.chamferFirstPt = null;
       refreshPalette(); draw();
       if(S.tool) toast('已選閥門（亮燈＝啟用中）：點線段放置（' + (S.placeMode === 'end' ? '線尾端' : '置中') + '，可連續放）；Esc 或右鍵取消、燈熄');
       else toast('已取消閥門放置（燈熄）');
@@ -2723,14 +2752,15 @@ function init(){
   });
   function startDrawTool(){
     S.tool = 'draw';
-    S.sel = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; S.chamferFirst = null; S.chamferFirstPt = null;
+    clearSel(); S.drawStart = null; S.previewLine = null; S.snapMark = null; S.chamferFirst = null; S.chamferFirstPt = null;
     refreshPalette(); draw();
     toast('畫線（亮燈＝啟用中）：點起點 → 點終點，可連續畫；右鍵／Enter／空白鍵結束，Esc 取消');
   }
   function endDrawTool(silent){
     S.tool = null; S.drawStart = null; S.previewLine = null; S.snapMark = null;
+    S.lastCmd = 'draw';   // CAD-like: after finishing LINE normally, Space / Enter starts LINE again
     refreshPalette(); draw();
-    if(!silent) toast('已結束畫線（燈熄；按 L 或點「畫線」可再開始）');
+    if(!silent) toast('已結束畫線（燈熄；按空白鍵／Enter 可再開始畫線）');
   }
   function toggleDrawTool(){
     if(S.tool === 'draw') endDrawTool();
@@ -2752,7 +2782,7 @@ function init(){
   updatePlaceButtons();
   function toggleExtendTool(){
     if(S.tool === 'extend'){ S.tool = null; }
-    else { S.tool = 'extend'; S.sel = null; S.chamferFirst = null; S.chamferFirstPt = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; }
+    else { S.tool = 'extend'; clearSel(); S.chamferFirst = null; S.chamferFirstPt = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; }
     refreshPalette(); draw();
     if(S.tool === 'extend') toast('延伸（亮燈＝啟用中）：點要延伸的線段（靠近要延伸的那一端）；前方有相交線才會延伸，沒有阻擋就不延伸（可連續點；Esc 取消）');
     else toast('已取消延伸（燈熄）');
@@ -2787,7 +2817,7 @@ function init(){
     L[endKey] = [best.p[0], best.p[1]];
     reanchorSymbolsOnLine(li, prevExt);
     S.snapMark = { p: best.p, type:'line' };
-    S.sel = null;
+    clearSel();
     updateStats(); draw();
     toast('已沿原角度延伸到相交線（可繼續點其他線段；Esc 結束）');
     setTimeout(() => { if(S.snapMark && S.snapMark.p === best.p){ S.snapMark = null; draw(); } }, 900);
@@ -2795,8 +2825,8 @@ function init(){
   }
   $('extendBtn').addEventListener('click', toggleExtendTool);
   function toggleChamferTool(){
-    if(S.tool === 'chamfer'){ S.tool = null; S.chamferFirst = null; S.chamferFirstPt = null; S.sel = null; }
-    else { S.tool = 'chamfer'; S.sel = null; S.chamferFirst = null; S.chamferFirstPt = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; }
+    if(S.tool === 'chamfer'){ S.tool = null; S.chamferFirst = null; S.chamferFirstPt = null; clearSel(); }
+    else { S.tool = 'chamfer'; clearSel(); S.chamferFirst = null; S.chamferFirstPt = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; }
     refreshPalette(); draw();
     if(S.tool === 'chamfer') toast('倒角相接（亮燈＝啟用中）：點第一條線，再點第二條線（沒接到的接到交點；交叉的線保留你點的段落並修剪成轉角；Esc 取消）');
     else toast('已取消倒角（燈熄）');
@@ -2857,7 +2887,7 @@ function init(){
     for(const ch of changes) ch.L[ch.end] = [P[0], P[1]];
     reanchorSymbolsOnLine(i, prevA);
     reanchorSymbolsOnLine(j, prevB);
-    S.sel = null;
+    clearSel();
     S.snapMark = { p: P, type: 'line' };
     updateStats(); draw();
     toast(trimmed && recovered ? '已倒角相接（未接線延伸到交點、交叉線已修剪成轉角；可繼續點，Esc 結束）'
@@ -2910,7 +2940,7 @@ function init(){
         const sn0 = findSnapPoint(x, y, -1);
         if(sn0){ start = [sn0.p[0], sn0.p[1]]; S.snapMark = { p:[sn0.p[0], sn0.p[1]], type: sn0.type }; }
         else { const near0 = findNearestLine(x, y, 14); if(near0) start = [near0.px, near0.py]; }
-        S.drawStart = start; S.previewLine = [start, start]; S.sel = null; draw(); return;
+        S.drawStart = start; S.previewLine = [start, start]; clearSel(); refreshPalette(); draw(); return;
       }
       const iso = isoDirToward(S.drawStart, x, y);
       let end = [S.drawStart[0] + iso.ux*iso.len, S.drawStart[1] + iso.uy*iso.len];
@@ -2921,11 +2951,19 @@ function init(){
       if(len >= 8){
         pushUndo();
         S.edit.lines.push({ p0:[S.drawStart[0], S.drawStart[1]], p1:[end[0], end[1]], color: S.drawColor || 1 });
-        S.sel = { type:'line', index: S.edit.lines.length - 1 };
+        setSelection({ type:'line', index: S.edit.lines.length - 1 });
         S.drawStart = end; S.previewLine = [end, end];
         updateStats(); draw(); toast('已新增線段（可繼續點下一段；Esc 或右鍵結束）');
       } else toast('線段太短');
       return;
+    }
+    // Ctrl/Cmd + click: toggle multi-selection of valves / lines (for moving or deleting several at once)
+    if(e.ctrlKey || e.metaKey){
+      const syM = hitSymbolAt(x, y);
+      if(syM >= 0){ toggleSelection({ type:'sym', index:syM }); refreshPalette(); draw(); return; }
+      const liM = hitLineAt(x, y, 12);
+      if(liM >= 0){ toggleSelection({ type:'line', index:liM }); refreshPalette(); draw(); return; }
+      return;   // ctrl+click empty space keeps the current selection
     }
     // 3) drag existing symbol — except an end-placed valve sitting on the line end:
     //    grabbing the endpoint handle must lengthen/shorten the line, with the valve following the end
@@ -2934,8 +2972,17 @@ function init(){
     const syHit = syIdx >= 0 ? S.edit.syms[syIdx] : null;
     const epIsEndAnchor = !!(ep && syHit && syHit.end && !isGaugeType(syHit.fam) && syHit.host === ep.i && syHit.end === ep.end);
     if(syIdx >= 0 && !epIsEndAnchor){
+      const symSelNow = selObjects().filter(o => o.type === 'sym' && S.edit.syms[o.index]);
+      const inSymSel = symSelNow.some(o => o.index === syIdx);
+      if(inSymSel && symSelNow.length > 1){
+        // move all selected valves together (same pointer delta)
+        pushUndo();
+        const origs = symSelNow.map(o => { const sy = S.edit.syms[o.index]; const c = symCenter(sy); return { index:o.index, cx:c.x, cy:c.y }; });
+        editDrag = { mode:'symmulti', start:[x, y], origs, moved:false };
+        cv.setPointerCapture(e.pointerId); draw(); return;
+      }
       pushUndo();
-      S.sel = { type:'sym', index: syIdx };
+      setSelection({ type:'sym', index: syIdx });
       // don't detach an end-attached valve on mousedown — only a real drag moves it
       editDrag = { mode:'sym', index: syIdx, start:[x, y], moved:false };
       refreshPalette();
@@ -2944,7 +2991,7 @@ function init(){
     // 4) drag line endpoint
     if(ep){
       pushUndo();
-      S.sel = { type:'line', index: ep.i };
+      setSelection({ type:'line', index: ep.i });
       const L0 = S.edit.lines[ep.i];
       const otherK = ep.end === 'p0' ? 'p1' : 'p0';
       let ddx = L0[ep.end][0] - L0[otherK][0], ddy = L0[ep.end][1] - L0[otherK][1];
@@ -2953,16 +3000,24 @@ function init(){
       refreshPalette();
       cv.setPointerCapture(e.pointerId); draw(); return;
     }
-    // 5) drag whole line
+    // 5) drag whole line (or all selected lines together)
     const li = hitLineAt(x, y, 10);
     if(li >= 0){
+      const lineSelNow = selObjects().filter(o => o.type === 'line' && S.edit.lines[o.index]);
+      const inLineSel = lineSelNow.some(o => o.index === li);
+      if(inLineSel && lineSelNow.length > 1){
+        pushUndo();
+        const origs = lineSelNow.map(o => ({ i:o.index, p0:S.edit.lines[o.index].p0.slice(), p1:S.edit.lines[o.index].p1.slice() }));
+        editDrag = { mode:'linemulti', start:[x, y], origs, moved:false };
+        cv.setPointerCapture(e.pointerId); draw(); return;
+      }
       pushUndo();
-      S.sel = { type:'line', index: li };
+      setSelection({ type:'line', index: li });
       editDrag = { mode:'line', i: li, start:[x, y], orig:{ p0:[S.edit.lines[li].p0[0], S.edit.lines[li].p0[1]], p1:[S.edit.lines[li].p1[0], S.edit.lines[li].p1[1]] } };
       refreshPalette();
       cv.setPointerCapture(e.pointerId); draw(); return;
     }
-    S.sel = null; refreshPalette(); draw();
+    clearSel(); refreshPalette(); draw();
   });
 
   cv.addEventListener('pointermove', e => {
@@ -2976,7 +3031,36 @@ function init(){
       S.previewLine = [S.drawStart, end]; draw(); return;
     }
     if(editDrag){
-      if(editDrag.mode === 'sym'){
+      if(editDrag.mode === 'symmulti'){
+        if(Math.hypot(x - editDrag.start[0], y - editDrag.start[1]) > 4) editDrag.moved = true;
+        if(!editDrag.moved) return;
+        const dx = x - editDrag.start[0], dy = y - editDrag.start[1];
+        for(const o of editDrag.origs){
+          const sy = S.edit.syms[o.index]; if(!sy) continue;
+          const nx = o.cx + dx, ny = o.cy + dy;
+          const ep = isGaugeType(sy.fam) ? null : findNearestEndpoint(nx, ny, 16);
+          if(ep){
+            const L2 = S.edit.lines[ep.i];
+            if(L2){ const f2 = lineFrame(L2); sy.host = ep.i; sy.end = ep.end; sy.t = ep.end === 'p0' ? 0 : f2.len; }
+          } else {
+            const near = findNearestLine(nx, ny, 100);
+            if(near){ delete sy.end; sy.host = near.i; sy.t = near.t; }
+          }
+        }
+        draw();
+      } else if(editDrag.mode === 'linemulti'){
+        if(Math.hypot(x - editDrag.start[0], y - editDrag.start[1]) > 4) editDrag.moved = true;
+        if(!editDrag.moved) return;
+        const dx = x - editDrag.start[0], dy = y - editDrag.start[1];
+        for(const o of editDrag.origs){
+          const L = S.edit.lines[o.i]; if(!L) continue;
+          const prevL = { p0:[L.p0[0], L.p0[1]], p1:[L.p1[0], L.p1[1]] };
+          L.p0 = [o.p0[0] + dx, o.p0[1] + dy];
+          L.p1 = [o.p1[0] + dx, o.p1[1] + dy];
+          reanchorSymbolsOnLine(o.i, prevL);
+        }
+        draw();
+      } else if(editDrag.mode === 'sym'){
         if(editDrag.start && Math.hypot(x - editDrag.start[0], y - editDrag.start[1]) > 4) editDrag.moved = true;
         if(!editDrag.moved) return;
         const sy = S.edit.syms[editDrag.index];
@@ -3062,7 +3146,7 @@ function init(){
       refreshPalette(); draw();
       toast('已取消目前工具（燈熄）');
     }
-    else { S.sel = null; S.snapMark = null; refreshPalette(); draw(); }
+    else { clearSel(); S.snapMark = null; refreshPalette(); draw(); }
   });
 
   // double-click deletes a symbol
@@ -3097,47 +3181,63 @@ function init(){
     if(key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey){
       e.preventDefault(); toggleChamferTool(); return;
     }
-    if(key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && S.sel && S.sel.type === 'sym' && S.edit.syms[S.sel.index]){
-      e.preventDefault();
-      pushUndo();
-      const sy = S.edit.syms[S.sel.index];
-      sy.flip = !sy.flip;
-      draw(); toast('已翻轉符號面向');
-      return;
+    if(key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey){
+      const flipSyms = selObjects().filter(o => o.type === 'sym' && S.edit.syms[o.index]);
+      if(flipSyms.length){
+        e.preventDefault();
+        pushUndo();
+        for(const o of flipSyms){ S.edit.syms[o.index].flip = !S.edit.syms[o.index].flip; }
+        draw(); toast('已翻轉 ' + flipSyms.length + ' 個閥門面向');
+        return;
+      }
     }
     if(key === 'Escape'){
       // CAD-like cancel: stop the current command, clear selection and turn ALL tool lights off.
-      // Nothing resumes automatically afterwards.
-      S.tool = null; S.drawStart = null; S.previewLine = null; S.sel = null; S.snapMark = null;
-      S.chamferFirst = null; S.chamferFirstPt = null;
+      // Esc also clears the "repeat last command" memory, so nothing resumes automatically afterwards.
+      S.tool = null; S.drawStart = null; S.previewLine = null; S.snapMark = null;
+      S.chamferFirst = null; S.chamferFirstPt = null; S.lastCmd = null;
+      clearSel();
       refreshPalette(); draw();
       toast('已取消（工具燈熄；可直接拖曳線段或閥門）');
       return;
     }
-    if(key === 'Enter' && S.tool === 'draw'){
-      endDrawTool(); return;
-    }
-    if(e.code === 'Space' || key === ' '){
-      // Space = Enter: ends the current line chain (does NOT restart any previous command)
-      if(S.tool === 'draw'){ e.preventDefault(); endDrawTool(); }
+    if(key === 'Enter' || e.code === 'Space' || key === ' '){
+      // CAD-like: ends the current line chain; after a line command finished normally,
+      // Space / Enter starts the line command again (Esc cancel does NOT do this).
+      if(S.tool === 'draw'){ e.preventDefault(); endDrawTool(); return; }
+      if(!S.tool && S.lastCmd === 'draw'){ e.preventDefault(); startDrawTool(); return; }
       return;
     }
     if((key === 'Delete' || key === 'Backspace') && S.sel){
       e.preventDefault();
-      if(S.sel.type === 'sym'){ removeSym(S.sel.index); return; }
-      if(S.sel.type === 'line'){
-        pushUndo();
-        const idx = S.sel.index;
-        S.edit.lines.splice(idx, 1);
-        const keep = [];
+      const objs = selObjects();
+      if(!objs.length) return;
+      pushUndo();
+      // 1) delete selected valves (by index, descending)
+      const symIdx = [...new Set(objs.filter(o => o.type === 'sym').map(o => o.index))].sort((a,b) => b - a);
+      let removedSyms = 0;
+      for(const k of symIdx){ if(k >= 0 && k < S.edit.syms.length){ S.edit.syms.splice(k, 1); removedSyms++; } }
+      // 2) delete selected lines + valves hosted on them, remap remaining hosts
+      const delLines = new Set(objs.filter(o => o.type === 'line').map(o => o.index));
+      let removedLines = 0;
+      if(delLines.size){
+        const keep = []; const map = new Map(); let ni = 0;
+        for(let i=0;i<S.edit.lines.length;i++){ if(delLines.has(i)) continue; map.set(i, ni++); keep.push(S.edit.lines[i]); }
+        removedLines = S.edit.lines.length - keep.length;
+        S.edit.lines = keep;
+        const keepSyms = [];
         for(const sy of S.edit.syms){
-          if(sy.host === idx) continue;
-          if(sy.host > idx) sy.host--;
-          keep.push(sy);
+          if(sy.host !== undefined && delLines.has(sy.host)) continue;
+          if(sy.host !== undefined && map.has(sy.host)) sy.host = map.get(sy.host);
+          keepSyms.push(sy);
         }
-        S.edit.syms = keep;
-        S.sel = null; refreshPalette(); updateStats(); draw(); toast('已刪除線段');
+        S.edit.syms = keepSyms;
       }
+      clearSel(); refreshPalette(); updateStats(); draw();
+      const parts = [];
+      if(removedLines) parts.push(removedLines + ' 條線');
+      if(removedSyms) parts.push(removedSyms + ' 個閥門');
+      toast('已刪除 ' + (parts.join('、') || '選取項目'));
     }
   });
 
@@ -3145,7 +3245,7 @@ function init(){
     if(!S.hasImage) return;
     pushUndo();
     S.edit = { lines: S.segs.map(s => ({p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]], color:1})), syms: (S.initSyms || []).map(d => ({fam:d.fam, host:d.host, t:d.t})) };
-    S.sel = null; S.tool = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; S.chamferFirst = null; S.chamferFirstPt = null; S.drawColor = 1; refreshPalette();
+    clearSel(); S.tool = null; S.lastCmd = null; S.drawStart = null; S.previewLine = null; S.snapMark = null; S.chamferFirst = null; S.chamferFirstPt = null; S.drawColor = 1; refreshPalette();
     updateStats(); draw(); toast('已重設編輯（可按復原回到重設前）');
   });
 }
@@ -3162,7 +3262,7 @@ window.__sketchDebug = {
       symbols: {lines: g.symLines, ellipses: g.symEllipses},
       geom: g.segments,
       edit: S.edit ? { lines: S.edit.lines, syms: S.edit.syms } : null,
-      tool: S.tool, sel: S.sel, snapMark: S.snapMark,
+      tool: S.tool, sel: S.sel, multi: S.multi, lastCmd: S.lastCmd, snapMark: S.snapMark,
       geoCounts: { segs: g.segments.length, syms: g.symEllipses.length },
       stages: window.__sketchDebug.lastStages
     };
