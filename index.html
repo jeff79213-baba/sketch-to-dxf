@@ -371,7 +371,7 @@
               <span class="track"></span>
             </label>
           </div>
-          <p class="help">線段只保留等角圖的三軸方向（30°／90°／150°），自動校正照片歪斜並對齊；其他角度的線段忽略。</p>
+          <p class="help">線段只保留等角圖的三軸方向（30°／90°／150°），自動校正照片歪斜並對齊；其他角度的線段忽略。校正角度以紙上<b>斜格紋</b>判定，外框／表格邊線不會影響矯正結果。</p>
         </div>
         <div class="field">
           <div class="field-head">
@@ -402,7 +402,7 @@
       <section class="panel card">
         <div class="panel-title">它會抓什麼</div>
         <ul class="tips">
-          <li><span><b>等角角度對齊</b>：線段一律對齊 30°／90°／150° 三個等角軸向，照片歪斜會自動校正；其他角度忽略（可關閉）。</span></li>
+          <li><span><b>等角角度對齊</b>：線段一律對齊 30°／90°／150° 三個等角軸向；程式會先讀取紙上的<b>斜格紋</b>來校正照片歪斜（讀不到格紋時才用線段判斷），外框／表格邊線不會把整張圖拉歪；其他角度忽略（可關閉）。</span></li>
           <li><span><b>只抓直線段</b>：外框、斜邊、尺寸較長的線，每條都是獨立 LINE，進 CAD 可直接拉動端點。</span></li>
           <li><span><b>忽略印刷格紋</b>：靠筆畫粗細與連續性過濾，不靠顏色，黑筆、藍筆都適用。</span></li>
           <li><span><b>忽略數字與符號</b>：太短或彎曲的筆畫（手寫尺寸、箭頭、蝴蝶結符號）會被濾掉。</span></li>
@@ -1097,7 +1097,7 @@ function detectCore(m, W, H, minLen, effThick){
   out = snapSegments(out, W, H);
   // drop tiny segments created by snapping and segments hugging the photo border/table edge
   const bd = Math.max(4, Math.round(Math.min(W,H)*0.004));
-  const edgeMargin = Math.max(bd + 10, Math.round(Math.min(W,H) * 0.035));
+  const edgeMargin = Math.max(bd + 10, Math.round(Math.min(W,H) * 0.055));
   out = out.filter(s => s.len >= Math.min(minLen, 20) && !nearBorder(s, W, H, edgeMargin));
   const rawOut = out.map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
   return {rawOut, keep, stages:{ mask: sumBits(m), keep: sumBits(keep), skel: sumBits(skel), edges: edges.length, cands: cands.length, preMerge, postMerge, preSnap, out: out.length, effThick }};
@@ -1145,10 +1145,16 @@ function detectLines(ratio, W, H, opt){
   } else {
     best = detectCore(m, W, H, minLen, thick);
   }
-  window.__sketchDebug.lastStages = best.stages;
   const rawOut = best.rawOut;
   // 3) isometric-plane angle correction (30 / 90 / 150 axes)
-  if(opt.iso && rawOut.length) return rectifyIsometric(rawOut, W, H, opt, best.keep);
+  if(opt.iso && rawOut.length){
+    // prefer the printed diagonal grid (斜格紋) for the rectification transform;
+    // fall back to the hand-drawn segments only when no grid can be read
+    const gridFit = computeGridTransform(ratio, W, H);
+    window.__sketchDebug.lastStages = Object.assign({}, best.stages, { grid: gridFit ? gridFit.meta : null });
+    return rectifyIsometric(rawOut, W, H, opt, best.keep, gridFit);
+  }
+  window.__sketchDebug.lastStages = Object.assign({}, best.stages, { grid: null });
   return {segs:rawOut, W, H, transform:null, symDefs:[]};
 }
 
@@ -1222,6 +1228,182 @@ function estimateIsoPhase(segs, minFit){
     if(wsum > 0) phase = norm60(Math.atan2(zy, zx) * 180 / (6 * Math.PI));
   }
   return {phase, weight:bestScore};
+}
+
+/* ============================================================
+   Printed diagonal-grid (斜格紋) orientation reader
+   The isometric graph paper has two families of diagonal dashed lines
+   (30° / 150° on the rectified sheet).  Reading their directions from
+   the image itself gives the rectification transform, so outer frame /
+   table border lines can never pull the whole drawing askew.
+   ============================================================ */
+const _fftCache = {};
+function fft1d(re, im, n){
+  let c = _fftCache[n];
+  if(!c){
+    const bits = Math.round(Math.log2(n));
+    const rev = new Uint16Array(n);
+    for(let i=0;i<n;i++){ let r=0; for(let b=0;b<bits;b++) r = (r<<1) | ((i>>b)&1); rev[i]=r; }
+    const cos = new Float64Array(n/2), sin = new Float64Array(n/2);
+    for(let i=0;i<n/2;i++){ const a = -2*Math.PI*i/n; cos[i]=Math.cos(a); sin[i]=Math.sin(a); }
+    c = _fftCache[n] = { rev, cos, sin };
+  }
+  const rev = c.rev, cos = c.cos, sin = c.sin;
+  for(let i=0;i<n;i++){ const j=rev[i]; if(j>i){ const tr=re[i]; re[i]=re[j]; re[j]=tr; const ti=im[i]; im[i]=im[j]; im[j]=ti; } }
+  for(let len=2; len<=n; len<<=1){
+    const half = len>>1, step = n/len;
+    for(let i=0;i<n;i+=len){
+      for(let k=0;k<half;k++){
+        const cc = cos[k*step], ss = sin[k*step];
+        const a = i+k, b = a+half;
+        const xr = re[b]*cc - im[b]*ss, xi = re[b]*ss + im[b]*cc;
+        re[b] = re[a] - xr; im[b] = im[a] - xi;
+        re[a] += xr; im[a] += xi;
+      }
+    }
+  }
+}
+
+function computeGridTransform(ratio, W, H){
+  if(!ratio || W < 400 || H < 400) return null;
+  const TS = 256, N = TS*TS, half = TS>>1;
+  const margin = Math.round(Math.min(W,H) * 0.06);
+  if(W - TS - 2*margin < 0 || H - TS - 2*margin < 0) return null;
+  // collect clean grid tiles (low ink coverage, enough texture contrast)
+  const tiles = [];
+  const step = 96;
+  for(let ty=margin; ty<=H-TS-margin; ty+=step){
+    for(let tx=margin; tx<=W-TS-margin; tx+=step){
+      let sum=0, cnt=0, ink=0;
+      for(let r=0;r<TS;r++){
+        const row = (ty+r)*W + tx;
+        for(let col=0;col<TS;col++){ const v = ratio[row+col]; sum += v; if(v > 0.35) ink++; cnt++; }
+      }
+      const mean = sum/cnt, inkFrac = ink/cnt;
+      if(inkFrac > 0.025) continue;              // hand-drawn ink / dark border -> skip tile
+      let varS=0;
+      for(let r=0;r<TS;r+=2){
+        const row = (ty+r)*W + tx;
+        for(let col=0;col<TS;col+=2){ const dv = ratio[row+col]-mean; varS += dv*dv; }
+      }
+      const std = Math.sqrt(varS / (N/4));
+      if(std < 0.045) continue;                 // flat / blank area (no grid)
+      tiles.push({ tx, ty, mean });
+    }
+  }
+  if(tiles.length < 4) return null;
+  const MAXT = 18;
+  let use = tiles;
+  if(tiles.length > MAXT){
+    use = [];
+    for(let k=0;k<MAXT;k++) use.push(tiles[Math.round(k*(tiles.length-1)/(MAXT-1))]);
+  }
+  // Hann window
+  const win = new Float64Array(N);
+  for(let r=0;r<TS;r++){ const wr = 0.5 - 0.5*Math.cos(2*Math.PI*r/(TS-1)); for(let c=0;c<TS;c++){ win[r*TS+c] = wr * (0.5 - 0.5*Math.cos(2*Math.PI*c/(TS-1))); } }
+  const re = new Float64Array(N), im = new Float64Array(N), acc = new Float64Array(N);
+  const tre = new Float64Array(TS), tim = new Float64Array(TS);
+  for(const t of use){
+    for(let r=0;r<TS;r++){
+      const row = (t.ty+r)*W + t.tx, base = r*TS;
+      for(let c=0;c<TS;c++){ re[base+c] = (ratio[row+c] - t.mean) * win[base+c]; im[base+c] = 0; }
+    }
+    // 2D FFT: rows then columns
+    for(let r=0;r<TS;r++) fft1d(re.subarray(r*TS, (r+1)*TS), im.subarray(r*TS, (r+1)*TS), TS);
+    for(let c=0;c<TS;c++){
+      for(let r=0;r<TS;r++){ tre[r] = re[r*TS+c]; tim[r] = im[r*TS+c]; }
+      fft1d(tre, tim, TS);
+      for(let r=0;r<TS;r++){ re[r*TS+c] = tre[r]; im[r*TS+c] = tim[r]; }
+    }
+    let maxMag = 0;
+    for(let i=0;i<N;i++){ const m = Math.hypot(re[i], im[i]); if(m > maxMag) maxMag = m; }
+    if(maxMag <= 0) continue;
+    const invMax = 1/maxMag;
+    for(let i=0;i<N;i++) acc[i] += Math.hypot(re[i], im[i]) * invMax;
+  }
+  // find the two diagonal grid families (ignore axis-aligned JPEG/frame artefacts)
+  const sup = new Uint8Array(N);
+  const cands = [];
+  const fBin = v => (v <= half ? v : v - TS) / TS;   // unshifted FFT bin -> frequency (cycles/px)
+  for(let k=0;k<90;k++){
+    let best = -1, bi = -1;
+    for(let y=1;y<TS-1;y++){
+      const fy = fBin(y), base = y*TS;
+      for(let x=1;x<TS-1;x++){
+        const idx = base+x; if(sup[idx]) continue;
+        const fx = fBin(x), fq = Math.hypot(fx, fy);
+        if(fq < 1/75 || fq > 1/14) continue;
+        if(Math.abs(fx) < 0.16*fq || Math.abs(fy) < 0.16*fq) continue;  // skip lines within ~9° of horizontal/vertical
+        const v = acc[idx]; if(v > best){ best = v; bi = idx; }
+      }
+    }
+    if(bi < 0 || best <= 0) break;
+    const by = (bi/TS)|0, bx = bi - by*TS;
+    const fy = fBin(by), fx = fBin(bx);
+    let la = (Math.atan2(fy, fx) * 180/Math.PI + 90) % 180; if(la < 0) la += 180;
+    cands.push({ by, bx, fy, fx, la, mag:best });
+    const r0 = 6;
+    for(let dy=-r0; dy<=r0; dy++){ const yy = by+dy; if(yy<0||yy>=TS) continue; for(let dx=-r0; dx<=r0; dx++){ const xx = bx+dx; if(xx>=0&&xx<TS) sup[yy*TS+xx] = 1; } }
+  }
+  let famA = null, famB = null, topMag = 0;
+  for(const c of cands){ if(c.mag > topMag) topMag = c.mag; }
+  for(const c of cands){
+    if(famA === null && c.la >= 15 && c.la <= 75) famA = c;
+    else if(famB === null && c.la >= 105 && c.la <= 165) famB = c;
+  }
+  if(!famA || !famB) return null;
+  if(famA.mag < 0.12*topMag || famB.mag < 0.12*topMag) return null;
+  const refine = (c) => {
+    let sw=0, sx=0, sy=0;
+    for(let dy=-3;dy<=3;dy++){
+      const yy = c.by+dy; if(yy<1||yy>=TS-1) continue;
+      for(let dx=-3;dx<=3;dx++){
+        const xx = c.bx+dx; if(xx<1||xx>=TS-1) continue;
+        const w0 = acc[yy*TS+xx], w = w0*w0;
+        sw += w; sx += w*xx; sy += w*yy;
+      }
+    }
+    if(sw <= 0) return { fx:c.fx, fy:c.fy };
+    return { fx: fBin(c.bx) + (sx/sw - c.bx)/TS, fy: fBin(c.by) + (sy/sw - c.by)/TS };
+  };
+  const kA = refine(famA), kB = refine(famB);
+  // target wave-vector normals of the 30° and 150° axes (equal grid spacing on the rectified sheet)
+  const nAx = -0.5, nAy = Math.sqrt(3)/2, nBx = -0.5, nBy = -Math.sqrt(3)/2;
+  let kAx = kA.fx, kAy = kA.fy, kBx = kB.fx, kBy = kB.fy;
+  if(kAx*nAx + kAy*nAy < 0){ kAx = -kAx; kAy = -kAy; }
+  if(kBx*nBx + kBy*nBy < 0){ kBx = -kBx; kBy = -kBy; }
+  const sep = Math.abs(Math.atan2(kAx*kBy - kAy*kBx, kAx*kBx + kAy*kBy)) * 180/Math.PI;
+  const sepDeg = sep > 90 ? 180 - sep : sep;
+  if(!(sepDeg >= 40 && sepDeg <= 140)) return null;
+  // M^T = [kA kB] * [nA nB]^-1   (overall scale is removed below)
+  const detN = nAx*nBy - nBx*nAy;
+  const i00 = nBy/detN, i01 = -nBx/detN, i10 = -nAy/detN, i11 = nAx/detN;
+  const mt00 = kAx*i00 + kBx*i10, mt01 = kAx*i01 + kBx*i11;
+  const mt10 = kAy*i00 + kBy*i10, mt11 = kAy*i01 + kBy*i11;
+  let m = [mt00, mt10, mt01, mt11];
+  let det = m[0]*m[3] - m[1]*m[2];
+  if(!isFinite(det) || Math.abs(det) < 1e-9) return null;
+  const F2 = m[0]*m[0] + m[1]*m[1] + m[2]*m[2] + m[3]*m[3];
+  const disc = Math.sqrt(Math.max(0, F2*F2 - 4*det*det));
+  const smax = Math.sqrt(Math.max(0, (F2 + disc)/2));
+  const smin = Math.sqrt(Math.max(1e-9, (F2 - disc)/2));
+  if(!(smax/smin < 2.2)) return null;
+  const sc = 1/Math.sqrt(Math.abs(det) || 1);
+  const a = m[0]*sc, b = m[1]*sc, c2 = m[2]*sc, d2 = m[3]*sc;
+  let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+  const corners = [[0,0],[W,0],[W,H],[0,H]];
+  for(const q of corners){
+    const qx = a*q[0] + b*q[1], qy = c2*q[0] + d2*q[1];
+    if(qx < minx) minx = qx; if(qx > maxx) maxx = qx;
+    if(qy < miny) miny = qy; if(qy > maxy) maxy = qy;
+  }
+  const T = { a, b, c:c2, d:d2, tx:-minx, ty:-miny };
+  return {
+    T, W2: Math.max(1, Math.ceil(maxx - minx)), H2: Math.max(1, Math.ceil(maxy - miny)),
+    phase: famA.la, deltaDeg: 30 - famA.la, grid: true,
+    meta: { tiles: use.length, famA:{ ang:+famA.la.toFixed(2), period:+(1/Math.hypot(kAx,kAy)).toFixed(2), mag:famA.mag },
+            famB:{ ang:+famB.la.toFixed(2), period:+(1/Math.hypot(kBx,kBy)).toFixed(2), mag:famB.mag }, sepDeg }
+  };
 }
 
 function fitIsoTransform(segs, W, H, opt){
@@ -1529,8 +1711,8 @@ function mergeIsoPieces(segs){
   }
   return list;
 }
-function rectifyIsometric(segs, W, H, opt, keep){
-  const fit = fitIsoTransform(segs, W, H, opt);
+function rectifyIsometric(segs, W, H, opt, keep, gridFit){
+  const fit = (gridFit && gridFit.T) ? gridFit : fitIsoTransform(segs, W, H, opt);
   const T = fit.T;
   // transformed candidates with deviation from their nearest isometric axis
   const cand = [];
@@ -1584,7 +1766,7 @@ function rectifyIsometric(segs, W, H, opt, keep){
     segs: finalList,
     symDefs: [],
     W: fit.W2, H: fit.H2, transform: T,
-    phase: fit.phase, deltaDeg: fit.deltaDeg
+    phase: fit.phase, deltaDeg: fit.deltaDeg, gridRectified: !!fit.grid
   };
 }
 
