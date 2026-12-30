@@ -326,7 +326,7 @@
           <details class="op-guide">
             <summary>操作說明（基本操作整理）</summary>
             <div class="op-grid">
-              <div>畫線 <kbd>L</kbd></div><div>點起點 → 點終點（可連續畫）；右鍵／<kbd>Enter</kbd>／空白鍵結束（燈熄）；結束後按<kbd>空白鍵</kbd>或<kbd>Enter</kbd>可再繼續畫線（CAD 方式）；<kbd>Esc</kbd> 取消後不會自動續上一個動作。</div>
+              <div>畫線 <kbd>L</kbd></div><div>點起點 → 點終點（可連續畫）；右鍵／<kbd>Enter</kbd>／空白鍵結束（燈熄）；按<kbd>Esc</kbd>取消後，按<kbd>空白鍵</kbd>或<kbd>Enter</kbd>仍可繼續畫線（CAD 方式；取消本身不會自動延續動作）。</div>
               <div>放蝴蝶閥</div><div>先點閥門圖示（亮燈＝啟用中），再點線段放置，可連續放，位置照你點的（不強制對齊）；<kbd>Esc</kbd>／右鍵取消、燈熄。</div>
               <div>置中／線尾端</div><div><b>置中</b>：點線段任意位置；有交叉線時靠近交叉點會顯示十字並鎖在交叉點。<b>線尾端</b>：點線段端點附近，閥門鎖在線尾（與中段相同間距），拉長／縮短線段時閥門跟著一起動。</div>
               <div>交叉線放閥</div><div>先用 <kbd>L</kbd> 畫一條橫跨平行線的交叉線 → 點閥門圖示 → 點那條交叉線，所有交叉點各放一個同款閥門；點管線靠近交叉點則只放一個並鎖在交叉點。</div>
@@ -2933,10 +2933,10 @@ function init(){
     });
   });
   function startDrawTool(){
-    S.tool = 'draw';
+    S.tool = 'draw'; S.lastCmd = 'draw';
     clearSel(); S.drawStart = null; S.previewLine = null; S.snapMark = null; S.chamferFirst = null; S.chamferFirstPt = null;
     refreshPalette(); draw();
-    toast('畫線（亮燈＝啟用中）：點起點 → 點終點，可連續畫；右鍵／Enter／空白鍵結束，Esc 取消');
+    toast('畫線（亮燈＝啟用中）：點起點 → 點終點，可連續畫；右鍵／Enter／空白鍵結束，Esc 取消；按空白鍵／Enter 可再繼續畫線');
   }
   function endDrawTool(silent){
     S.tool = null; S.drawStart = null; S.previewLine = null; S.snapMark = null;
@@ -3375,12 +3375,13 @@ function init(){
     }
     if(key === 'Escape'){
       // CAD-like cancel: stop the current command, clear selection and turn ALL tool lights off.
-      // Esc also clears the "repeat last command" memory, so nothing resumes automatically afterwards.
+      // Esc does NOT auto-resume anything; but like CAD the last command (畫線) is remembered,
+      // so pressing Space / Enter afterwards continues drawing the line again.
       S.tool = null; S.drawStart = null; S.previewLine = null; S.snapMark = null;
-      S.chamferFirst = null; S.chamferFirstPt = null; S.lastCmd = null;
+      S.chamferFirst = null; S.chamferFirstPt = null;
       clearSel();
       refreshPalette(); draw();
-      toast('已取消（工具燈熄；可直接拖曳線段或閥門）');
+      toast(S.lastCmd === 'draw' ? '已取消（工具燈熄；按空白鍵／Enter 可繼續畫線；也可直接拖曳線段或閥門）' : '已取消（工具燈熄；可直接拖曳線段或閥門）');
       return;
     }
     if(key === 'Enter' || e.code === 'Space' || key === ' '){
