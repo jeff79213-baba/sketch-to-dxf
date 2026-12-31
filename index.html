@@ -1764,6 +1764,8 @@ function rectifyIsometric(segs, W, H, opt, keep, gridFit){
   }
   let finalList = rect.filter(s => s.len > 1).map(s => ({p0:s.p0, p1:s.p1, len:s.len}));
   finalList = mergeIsoPieces(finalList);
+  // automatically join nearly-touching line ends / T-junctions so corners are truly connected
+  finalList = autoJoinSegments(finalList);
   // no automatic symbol detection any more: users place valve/gauge symbols manually in the editor
   return {
     segs: finalList,
@@ -2182,26 +2184,38 @@ function hitSymbolAt(x, y){
   }
   return best;
 }
+function selectedLineSet(){
+  const set = new Set();
+  if(S.multi) for(const o of S.multi) if(o.type === 'line') set.add(o.index);
+  if(S.sel && S.sel.type === 'line') set.add(S.sel.index);
+  return set;
+}
 function hitEndpointAt(x, y){
   if(!S.edit) return null;
-  let best = null, bd = 14;
+  const sel = selectedLineSet();
+  let best = null, bd = 14, bestSel = null, bdSel = 14;
   for(let i=0;i<S.edit.lines.length;i++){
     const L = S.edit.lines[i];
     for(const end of ['p0','p1']){
       const p = L[end]; const d = Math.hypot(p[0]-x, p[1]-y);
       if(d < bd){ bd = d; best = {i, end}; }
+      // a line that is already selected / highlighted wins at shared junctions,
+      // so its own endpoint can always be grabbed for lengthening / shortening
+      if(sel.has(i) && d < bdSel){ bdSel = d; bestSel = {i, end}; }
     }
   }
-  return best;
+  return bestSel || best;
 }
 function hitLineAt(x, y, maxDist){
-  let best = -1, bd = maxDist;
+  let best = -1, bd = maxDist, bestSel = -1, bdSel = maxDist;
   if(!S.edit) return -1;
+  const sel = selectedLineSet();
   for(let i=0;i<S.edit.lines.length;i++){
     const n = nearestPointOnLine(S.edit.lines[i], x, y);
     if(n.dist < bd){ bd = n.dist; best = i; }
+    if(sel.has(i) && n.dist < bdSel){ bdSel = n.dist; bestSel = i; }
   }
-  return best;
+  return bestSel >= 0 ? bestSel : best;
 }
 function snapIsoDir(origin, x, y, marginDeg){
   const dx = x - origin[0], dy = y - origin[1];
@@ -2531,6 +2545,123 @@ function computeJunctions(segs){
       if(dist <= TOL){ found = true; break; }
     }
     if(found && !out.some(q => Math.hypot(q.x-a.x, q.y-a.y) <= TOL*2)) out.push({ x:a.x, y:a.y, type:'tee', n:2 });
+  }
+  return out;
+}
+
+/* ---------- automatic junction joining for detected segments ----------
+   Endpoints that are almost touching (a few px apart) are snapped together onto the
+   exact intersection of their lines, and an endpoint stopping just short of another
+   line is extended along its own line to meet it.  This makes nearly-touching corners
+   / T-junctions truly connected (so green junction dots appear automatically and the
+   exported CAD lines have no tiny gaps, while all isometric angles stay exact). */
+function autoJoinSegments(segs, opt){
+  const D_EE = (opt && opt.ee) || 9;    // endpoint-to-endpoint merge tolerance (px)
+  const D_T = (opt && opt.tee) || 7;    // endpoint-to-line-interior (T junction) tolerance (px)
+  const n = segs.length;
+  if(n < 2) return segs.map(s => ({ p0:[s.p0[0], s.p0[1]], p1:[s.p1[0], s.p1[1]], len:Math.hypot(s.p1[0]-s.p0[0], s.p1[1]-s.p0[1]) }));
+  const eps = [];
+  for(let i=0;i<n;i++){
+    eps.push({ seg:i, x:segs[i].p0[0], y:segs[i].p0[1] });
+    eps.push({ seg:i, x:segs[i].p1[0], y:segs[i].p1[1] });
+  }
+  const parent = new Int32Array(eps.length);
+  for(let i=0;i<eps.length;i++) parent[i] = i;
+  const find = i => { while(parent[i] !== i){ parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const union = (a,b) => { a = find(a); b = find(b); if(a !== b) parent[b] = a; };
+  // 1) cluster endpoints that are nearly coincident (different segments only)
+  for(let a=0;a<eps.length;a++){
+    for(let b=a+1;b<eps.length;b++){
+      if(eps[a].seg === eps[b].seg) continue;
+      if(Math.hypot(eps[a].x-eps[b].x, eps[a].y-eps[b].y) <= D_EE) union(a,b);
+    }
+  }
+  // 2) endpoints that stop just short of another segment's interior (T junctions)
+  const tees = [];
+  for(let a=0;a<eps.length;a++){
+    const e = eps[a]; let best = null;
+    for(let k=0;k<n;k++){
+      if(k === e.seg) continue;
+      const s = segs[k]; const dx = s.p1[0]-s.p0[0], dy = s.p1[1]-s.p0[1];
+      const len = Math.hypot(dx, dy); if(len < 1e-6) continue;
+      const ux = dx/len, uy = dy/len;
+      const t = (e.x-s.p0[0])*ux + (e.y-s.p0[1])*uy;
+      if(t <= 1 || t >= len - 1) continue;               // only interior (segment ends handled by endpoint clusters)
+      const perp = Math.abs((e.x-s.p0[0])*(-uy) + (e.y-s.p0[1])*ux);
+      if(perp <= D_T && (!best || perp < best.perp)) best = { seg:k, perp, t };
+    }
+    if(best) tees.push(Object.assign({ ep:a }, best));
+  }
+  // 3) move each endpoint cluster onto the best common point (exact intersection of the involved lines)
+  const moved = new Array(eps.length).fill(null);
+  const groups = new Map();
+  for(let i=0;i<eps.length;i++){ const r = find(i); if(!groups.has(r)) groups.set(r, []); groups.get(r).push(i); }
+  for(const idxs of groups.values()){
+    if(idxs.length < 2) continue;
+    const segSet = [...new Set(idxs.map(i => eps[i].seg))];
+    if(segSet.length < 2) continue;
+    let mx = 0, my = 0;
+    for(const i of idxs){ mx += eps[i].x; my += eps[i].y; }
+    mx /= idxs.length; my /= idxs.length;
+    // least-squares intersection of all segment lines in this cluster
+    let sxx = 0, sxy = 0, syy = 0, bx = 0, by = 0;
+    for(const si of segSet){
+      const s = segs[si]; const dx = s.p1[0]-s.p0[0], dy = s.p1[1]-s.p0[1], len = Math.hypot(dx, dy);
+      if(len < 1e-6) continue;
+      const nx = -dy/len, ny = dx/len; const c = nx*s.p0[0] + ny*s.p0[1];
+      sxx += nx*nx; sxy += nx*ny; syy += ny*ny; bx += nx*c; by += ny*c;
+    }
+    let px = mx, py = my;
+    const detA = sxx*syy - sxy*sxy;
+    if(detA > 0.02 * (sxx + syy) * (sxx + syy)){
+      const ix = (bx*syy - by*sxy) / detA;
+      const iy = (sxx*by - sxy*bx) / detA;
+      // only accept an intersection close to the endpoints (protect against near-parallel blow-ups)
+      if(Math.hypot(ix - mx, iy - my) <= D_EE * 3 + 10){ px = ix; py = iy; }
+    } else {
+      // all lines parallel: only merge when they are actually collinear (not two neighbouring pipes)
+      const s0 = segs[segSet[0]];
+      const d0x = s0.p1[0]-s0.p0[0], d0y = s0.p1[1]-s0.p0[1], l0 = Math.hypot(d0x, d0y) || 1;
+      const n0x = -d0y/l0, n0y = d0x/l0, c0 = n0x*s0.p0[0] + n0y*s0.p0[1];
+      let collinear = true;
+      for(const si of segSet){
+        const s = segs[si];
+        if(Math.abs(n0x*s.p0[0] + n0y*s.p0[1] - c0) > 2.5 || Math.abs(n0x*s.p1[0] + n0y*s.p1[1] - c0) > 2.5){ collinear = false; break; }
+      }
+      if(!collinear) continue;
+    }
+    for(const i of idxs) moved[i] = [px, py];
+  }
+  // 4) T junctions: extend the stopping endpoint along its own line direction to the exact intersection
+  const tMoved = new Map();
+  for(const tc of tees){
+    if(moved[tc.ep] || tMoved.has(tc.ep)) continue;
+    const e = eps[tc.ep];
+    const S = segs[e.seg], K = segs[tc.seg];
+    const sdx = S.p1[0]-S.p0[0], sdy = S.p1[1]-S.p0[1], slen = Math.hypot(sdx, sdy); if(slen < 1e-6) continue;
+    const kdx = K.p1[0]-K.p0[0], kdy = K.p1[1]-K.p0[1], klen = Math.hypot(kdx, kdy); if(klen < 1e-6) continue;
+    const sux = sdx/slen, suy = sdy/slen, kux = kdx/klen, kuy = kdy/klen;
+    const det = sux*kuy - suy*kux;
+    if(Math.abs(det) < 1e-3) continue;   // parallel lines don't form a T junction
+    const wx = K.p0[0]-S.p0[0], wy = K.p0[1]-S.p0[1];
+    const t = (wx*kuy - wy*kux) / det;   // along S line
+    const u = (wx*suy - wy*sux) / det;   // along K line? (verify below via point)
+    // point on K line: P = S.p0 + t*sdir (also equals K.p0 + u*kdir)
+    const P = [S.p0[0] + t*sux, S.p0[1] + t*suy];
+    // verify P lies on K segment and is near the endpoint (small nudge along the branch line only)
+    const uCheck = (P[0]-K.p0[0])*kux + (P[1]-K.p0[1])*kuy;
+    if(uCheck < -1 || uCheck > klen + 1) continue;
+    if(Math.hypot(P[0]-e.x, P[1]-e.y) > D_T * 2.6 + 2) continue;
+    tMoved.set(tc.ep, P);
+  }
+  // 5) rebuild segments (drop degenerate zero-length leftovers)
+  const out = [];
+  for(let i=0;i<n;i++){
+    const a = moved[2*i] || tMoved.get(2*i) || [segs[i].p0[0], segs[i].p0[1]];
+    const b = moved[2*i+1] || tMoved.get(2*i+1) || [segs[i].p1[0], segs[i].p1[1]];
+    const L = Math.hypot(b[0]-a[0], b[1]-a[1]);
+    if(L < 1.0) continue;
+    out.push({ p0:[a[0], a[1]], p1:[b[0], b[1]], len:L });
   }
   return out;
 }
@@ -3215,7 +3346,8 @@ function init(){
     const ep = hitEndpointAt(x, y);
     const syHit = syIdx >= 0 ? S.edit.syms[syIdx] : null;
     const epIsEndAnchor = !!(ep && syHit && syHit.end && !isGaugeType(syHit.fam) && syHit.host === ep.i && syHit.end === ep.end);
-    if(syIdx >= 0 && !epIsEndAnchor){
+    const epOnSelectedLine = !!(ep && selectedLineSet().has(ep.i));
+    if(syIdx >= 0 && !epIsEndAnchor && !epOnSelectedLine){
       const symSelNow = selObjects().filter(o => o.type === 'sym' && S.edit.syms[o.index]);
       const inSymSel = symSelNow.some(o => o.index === syIdx);
       if(inSymSel && symSelNow.length > 1){
