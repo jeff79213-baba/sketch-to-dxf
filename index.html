@@ -209,6 +209,8 @@
   .place-label{font-size:10.5px;color:var(--muted);font-weight:600;margin-left:6px}
   .tool-btn .swatch{display:inline-block;width:11px;height:11px;border-radius:3px;border:1px solid rgba(0,0,0,.25);flex:0 0 auto}
   .editor-hint{margin:10px 2px 0;font-size:12px;color:var(--muted);line-height:1.6}
+  .junc-key{display:inline-flex;align-items:center;gap:5px;margin-left:4px;color:var(--ink);font-weight:600}
+  .junc-key i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#00e676;border:1.5px solid #fff;box-shadow:0 0 0 1.5px #0b1d16;flex:0 0 auto}
   .op-guide{margin:7px 2px 0;font-size:12px;color:var(--muted)}
   .op-guide summary{cursor:pointer;font-weight:700;color:var(--ink);font-size:12px;user-select:none;width:max-content}
   .op-guide summary:hover{color:var(--accent)}
@@ -322,7 +324,7 @@
             <button type="button" class="tool-btn small color-btn selected" id="color1Btn" data-color="1" title="線色 1：咖啡色（ACI 30）；選取線段後點顏色即可改色"><i class="swatch" style="background:#c56a18"></i>線色 1</button>
             <button type="button" class="tool-btn small color-btn" id="color2Btn" data-color="2" title="線色 2：藍色（ACI 5）"><i class="swatch" style="background:#1f5fe0"></i>線色 2（藍）</button>
           </div>
-          <p class="editor-hint"><b>亮燈＝目前啟用中</b>：點閥門圖示或工具（畫線／延伸／倒角）後，只有該按鈕亮燈；在畫面上選取某個已放好的閥門時，只亮該閥門型式的按鈕。<kbd>Esc</kbd> 或右鍵取消後<b>燈就熄掉</b>，不會再自動延續上一個動作，可直接拖曳線段或閥門；<kbd>Ctrl</kbd>＋點選可<b>複選多個</b>（一起移動／刪除／翻面）。</p>
+          <p class="editor-hint"><b>亮燈＝目前啟用中</b>：點閥門圖示或工具（畫線／延伸／倒角）後，只有該按鈕亮燈；在畫面上選取某個已放好的閥門時，只亮該閥門型式的按鈕。<kbd>Esc</kbd> 或右鍵取消後<b>燈就熄掉</b>，不會再自動延續上一個動作，可直接拖曳線段或閥門；<kbd>Ctrl</kbd>＋點選可<b>複選多個</b>（一起移動／刪除／翻面）。<span class="junc-key"><i></i>綠點＝線段真正相接的點（L 轉角／T 接點）；兩線看起來靠近但沒有綠點，就是還沒接在一起。</span></p>
           <details class="op-guide">
             <summary>操作說明（基本操作整理）</summary>
             <div class="op-grid">
@@ -331,6 +333,7 @@
               <div>置中／線尾端</div><div><b>置中</b>：點線段任意位置；有交叉線時靠近交叉點會顯示十字並鎖在交叉點。<b>線尾端</b>：點線段端點附近，閥門鎖在線尾（與中段相同間距），拉長／縮短線段時閥門跟著一起動。</div>
               <div>交叉線放閥</div><div>先用 <kbd>L</kbd> 畫一條橫跨平行線的交叉線 → 點閥門圖示 → 點那條交叉線，所有交叉點各放一個同款閥門；點管線靠近交叉點則只放一個並鎖在交叉點。</div>
               <div>調整線段／閥門</div><div>拖線段中間＝移動整條線；拖端點＝沿原角度伸縮（閥門不跟著跑）；拖閥門＝自由移動，靠近線尾會吸附成線尾閥；選取後 <kbd>Delete</kbd> 或雙擊閥門刪除；選取閥門按 <kbd>F</kbd> 翻面。</div>
+              <div>相接點（綠點）</div><div>兩條線形成 L 轉角或 T 接點、且真的接在一起時，接點會顯示<b>亮綠色圓點</b>；如果看起來靠近卻沒有綠點，代表兩線其實沒接好（匯出 CAD 放大會有縫隙），可用倒角 <kbd>C</kbd>、延伸 <kbd>E</kbd> 或拖端點吸附修正。</div>
               <div>複選 <kbd>Ctrl</kbd>＋點選</div><div>按住 <kbd>Ctrl</kbd> 點線段／閥門可加選或取消選取多個；選取多個後可一起拖曳移動、一起 <kbd>Delete</kbd> 刪除、一起按 <kbd>F</kbd> 翻面；<kbd>Esc</kbd> 取消全部選取。</div>
               <div>延伸 <kbd>E</kbd></div><div>按延伸（亮燈）→ 點線段靠近要延伸的那一端；前方有相交線才延伸到交點，前方沒線就不動；<kbd>Esc</kbd> 取消。</div>
               <div>倒角相接 <kbd>C</kbd></div><div>按倒角（亮燈）→ 點第一條線 → 點第二條線：沒接到的線接到交點；交叉的線保留你點的那一段、另一端修剪成轉角；<kbd>Esc</kbd> 取消。</div>
@@ -2334,7 +2337,8 @@ function raySnap(origin, ux, uy, x, y, excludeIdx){
       const t = relx*ux + rely*uy;
       if(perp <= 1.5 && t > 4){
         const d = Math.hypot(p[0]-x, p[1]-y);
-        if(d < bd){ bd = d; best = { p:[origin[0]+ux*t, origin[1]+uy*t], type:'end' }; }
+        // snap to the EXACT endpoint coordinate so the two lines are truly connected (no tiny gap in CAD)
+        if(d < bd){ bd = d; best = { p:[p[0], p[1]], type:'end' }; }
       }
     }
     // ray intersection with this segment
@@ -2488,6 +2492,49 @@ function buildDXF(segs, W, H, symbols, texts){
 /* ============================================================
    Rendering
    ============================================================ */
+/* ---------- connection points (L corners / T junctions) between output segments ---------- */
+function computeJunctions(segs){
+  const TOL = 0.08;   // px – endpoints closer than this are truly connected
+  const n = segs.length;
+  if(!n) return [];
+  const eps = [];
+  for(let i=0;i<n;i++){
+    eps.push({ x:segs[i].p0[0], y:segs[i].p0[1], seg:i });
+    eps.push({ x:segs[i].p1[0], y:segs[i].p1[1], seg:i });
+  }
+  const out = [];
+  // 1) endpoint-to-endpoint joins (L corner / straight join) – one marker per cluster
+  for(let i=0;i<eps.length;i++){
+    const a = eps[i];
+    let cnt = 0, minI = i;
+    for(let j=0;j<eps.length;j++){
+      if(i === j) continue;
+      const b = eps[j];
+      if(Math.hypot(a.x-b.x, a.y-b.y) <= TOL){ cnt++; if(j < minI) minI = j; }
+    }
+    if(cnt > 0 && minI === i) out.push({ x:a.x, y:a.y, type:'corner', n:cnt+1 });
+  }
+  // 2) T junctions: endpoint of one segment lies on the interior of another segment
+  for(let i=0;i<eps.length;i++){
+    const a = eps[i];
+    let found = false;
+    for(let k=0;k<n;k++){
+      if(k === a.seg) continue;
+      const s = segs[k];
+      const dx = s.p1[0]-s.p0[0], dy = s.p1[1]-s.p0[1];
+      const len = Math.hypot(dx, dy); if(len < 1e-6) continue;
+      const ux = dx/len, uy = dy/len;
+      const rx = a.x - s.p0[0], ry = a.y - s.p0[1];
+      const t = rx*ux + ry*uy;
+      if(t <= TOL || t >= len - TOL) continue;       // interior only
+      const dist = Math.abs(rx*(-uy) + ry*ux);
+      if(dist <= TOL){ found = true; break; }
+    }
+    if(found && !out.some(q => Math.hypot(q.x-a.x, q.y-a.y) <= TOL*2)) out.push({ x:a.x, y:a.y, type:'tee', n:2 });
+  }
+  return out;
+}
+
 function draw(){
   const cv = $('canvas');
   if(!S.src) return;
@@ -2617,6 +2664,21 @@ function draw(){
       ctx.beginPath(); ctx.arc(sp[0], sp[1], 10, 0, Math.PI*2); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(sp[0]-14, sp[1]); ctx.lineTo(sp[0]+14, sp[1]); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(sp[0], sp[1]-14); ctx.lineTo(sp[0], sp[1]+14); ctx.stroke();
+    }
+  }
+  // connection-point markers: bright green dots where two or more segments truly meet
+  // (L corner / T junction).  If two line ends look close but show no green dot, they are NOT connected.
+  if(mode === 'edit' || mode === 'lines'){
+    const juncs = computeJunctions(geo.segments);
+    if(juncs.length){
+      const jr = mode === 'lines' ? Math.max(4.6, lw * 1.9) : 6.4;
+      for(const j of juncs){
+        ctx.beginPath(); ctx.arc(j.x, j.y, jr + 1.9, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(8,24,18,0.9)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(j.x, j.y, jr, 0, Math.PI*2);
+        ctx.fillStyle = '#00e676'; ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
+      }
     }
   }
 }
@@ -3446,6 +3508,7 @@ window.__sketchDebug = {
       geom: g.segments,
       edit: S.edit ? { lines: S.edit.lines, syms: S.edit.syms } : null,
       tool: S.tool, sel: S.sel, multi: S.multi, lastCmd: S.lastCmd, snapMark: S.snapMark,
+      junctions: computeJunctions(g.segments),
       geoCounts: { segs: g.segments.length, syms: g.symEllipses.length },
       stages: window.__sketchDebug.lastStages
     };
